@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Aperçu des styles — Ambiançage de pro</title>
+    <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+    <link rel="stylesheet" href="./css/styles-preview.css" />
+  </head>
+  <body data-theme="broadcast">
+    <nav id="previewSwitcher" class="preview-switcher hidden" aria-label="Changer de style">
+      <a href="?style=broadcast" data-s="broadcast">1. Broadcast TV</a>
+      <a href="?style=bento" data-s="bento">2. Box Box Bento</a>
+      <a href="?style=editorial" data-s="editorial">3. Presse Claire</a>
+      <a href="?style=heritage" data-s="heritage">4. Heritage Or</a>
+    </nav>
+
+    <div id="phoneRoot" class="phone-shell"></div>
+
+    <script type="module">
+      import {
+        computeStandings,
+        countWatchedProgress,
+        getDefaultWatchedState,
+        getNextUpcomingSession,
+        getUnwatchedAvailableRounds,
+      } from "./js/spoiler-engine.js";
+
+      const params = new URLSearchParams(window.location.search);
+      const validStyles = ["broadcast", "bento", "editorial", "heritage"];
+      const style = validStyles.includes(params.get("style")) ? params.get("style") : "broadcast";
+      const isShot = params.get("shot") === "1";
+
+      document.body.dataset.theme = style;
+      if (!isShot) {
+        document.body.classList.add("has-switcher");
+        const sw = document.getElementById("previewSwitcher");
+        sw.classList.remove("hidden");
+        sw.querySelectorAll("a").forEach((a) => a.classList.toggle("active", a.dataset.s === style));
+      }
+
+      // Uniform inline SVG icons (Lucide-style stroke 1.9)
+      const I = {
+        shield: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>`,
+        shieldSm: `<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
+        star: `<svg class="ico ico-sm" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`,
+        flag: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/></svg>`,
+        trophy: `<svg class="ico-nav" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>`,
+        stats: `<svg class="ico-nav" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>`,
+        news: `<svg class="ico-nav" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M10 6h8"/><path d="M10 10h8"/><path d="M10 14h4"/></svg>`,
+        users: `<svg class="ico-nav" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+        paddock: `<svg class="ico-nav" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>`,
+      };
+
+      // Stylized Bahrain Sakhir circuit outline SVG
+      function circuitSvg(strokeColor, className) {
+        return `<svg class="${className}" viewBox="0 0 220 130" fill="none" aria-hidden="true">
+          <path d="M 32 102 L 156 102 C 166 102 170 94 166 86 L 146 66 C 142 62 146 56 152 54 L 188 46 C 198 44 198 30 186 28 L 132 24 C 122 24 118 32 120 40 L 122 52 C 123 58 114 64 106 58 L 88 44 C 82 40 72 44 74 54 L 80 76 C 81 82 72 86 64 82 L 42 70 C 30 64 20 76 24 90 C 26 98 28 102 32 102 Z" stroke="${strokeColor}" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+          <line x1="88" y1="96" x2="88" y2="108" stroke="${strokeColor}" stroke-width="4" stroke-linecap="round"/>
+        </svg>`;
+      }
+
+      function esc(s) {
+        return String(s ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function countdownParts(iso) {
+        const diff = Math.max(0, Date.parse(iso) - Date.now());
+        const d = Math.floor(diff / 86400000);
+        const h = Math.floor((diff % 86400000) / 3600000);
+        const m = Math.floor((diff % 3600000) / 60000);
+        return { d, h: String(h).padStart(2, "0"), m: String(m).padStart(2, "0") };
+      }
+
+      function formatParis(iso) {
+        return new Intl.DateTimeFormat("fr-FR", {
+          timeZone: "Europe/Paris",
+          weekday: "short",
+          day: "numeric",
+          month: "short",
+          hour: "2-digit",
+          minute: "2-digit",
+        }).format(new Date(iso));
+      }
+
+      function shortSurname(fullName) {
+        const parts = fullName.trim().split(" ");
+        return parts[parts.length - 1];
+      }
+
+      function renderBroadcast(ctx) {
+        const { progress, unwatched, next, top5, cd } = ctx;
+        const lights = [0, 1, 2, 3, 4]
+          .map((i) => `<span class="bc-lamp${i < Math.min(5, progress.unwatchedAvailableRounds) ? " lit" : ""}"></span>`)
+          .join("");
+
+        const strips = unwatched
+          .slice(0, 2)
+          .map(
+            (r) => `<article class="bc-strip">
+              <div class="bc-strip-top">
+                <div>
+                  <div class="bc-gp-title"><span class="bc-rnd-pill">R${r.round}</span>${esc(r.name)}</div>
+                  <div class="bc-strip-sub">${esc(r.circuit)} · ${esc(r.excitement?.label || "")}</div>
+                </div>
+                <span class="bc-rating num">${I.star} ${r.excitement ? r.excitement.rating.toFixed(1) : "—"}</span>
+              </div>
+              <div class="bc-actions">
+                <button type="button" class="bc-chip">Qualifs</button>
+                ${r.hasSprint ? `<button type="button" class="bc-chip">Sprint</button>` : ""}
+                <button type="button" class="bc-chip">Course</button>
+                <button type="button" class="bc-seen-btn">Tout vu</button>
+              </div>
+            </article>`
+          )
+          .join("");
+
+        const tower = top5
+          .map((d) => {
+            const isLec = d.name.toLowerCase().includes("leclerc");
+            return `<div class="bc-row${isLec ? " is-lec" : ""}">
+              <span class="bc-pos num">${d.position}</span>
+              <span class="team-bar" style="background:${esc(d.teamColor)}"></span>
+              <span class="bc-code">${esc(d.code)}</span>
+              <span class="bc-driver">${esc(shortSurname(d.name))}${isLec ? `<span class="bc-lec">#16</span>` : ""}</span>
+              <span class="bc-pts num">${d.points}<small>PTS</small></span>
+            </div>`;
+          })
+          .join("");
+
+        return `
+          <header class="bc-header">
+            <div class="bc-top">
+              <div class="bc-brand">
+                <span class="bc-mark">${I.flag}</span>
+                <h1 class="bc-title">Ambiançage de pro</h1>
+              </div>
+              <div class="bc-lights" aria-label="${progress.unwatchedAvailableRounds} GP protégés">
+                ${lights}
+                <span class="bc-lights-label num">${progress.unwatchedAvailableRounds} GP</span>
+              </div>
+            </div>
+            <div class="bc-controls">
+              <div class="bc-seg">
+                <button type="button" class="bc-seg-btn active">F1</button>
+                <button type="button" class="bc-seg-btn">MotoGP</button>
+              </div>
+              <div class="bc-seg">
+                <button type="button" class="bc-season-btn active">2026 Démo</button>
+                <button type="button" class="bc-season-btn">2027</button>
+              </div>
+            </div>
+          </header>
+
+          <main class="bc-main">
+            <section class="bc-banner">
+              ${circuitSvg("#E10600", "bc-banner-track")}
+              <div class="bc-banner-info">
+                <h2 class="bc-banner-gp">${esc(next.roundName)}</h2>
+                <div class="bc-banner-meta">${esc(formatParis(next.startUtc))}${next.sessionLabel ? `<span class="bc-sprint-tag">${esc(next.sessionLabel)}</span>` : ""}</div>
+              </div>
+              <div class="bc-timer">
+                <div class="bc-timer-big num">J-${cd.d}</div>
+                <div class="bc-timer-sub num">${cd.h}H ${cd.m}M</div>
+              </div>
+            </section>
+
+            <div class="bc-sec-head">
+              <h2>Parc fermé · Anti-spoiler</h2>
+              <span class="num">${progress.watchedRounds}/${progress.totalRounds} GP vus</span>
+            </div>
+            <section class="bc-checkin-list">${strips}</section>
+
+            <div class="bc-sec-head">
+              <h2>Top 5 championnat</h2>
+              <span>Jusqu'à R${ctx.lastRoundNum}</span>
+            </div>
+            <section class="bc-tower">${tower}</section>
+          </main>
+
+          <nav class="bc-nav" aria-label="Navigation">
+            <button type="button" class="bc-nav-item active">${I.paddock}<span>Paddock</span></button>
+            <button type="button" class="bc-nav-item">${I.trophy}<span>Classement</span></button>
+            <button type="button" class="bc-nav-item">${I.stats}<span>Stats</span></button>
+            <button type="button" class="bc-nav-item">${I.news}<span>Actus</span></button>
+            <button type="button" class="bc-nav-item">${I.users}<span>Pronos</span></button>
+          </nav>
+        `;
+      }
+
+      function renderBento(ctx) {
+        const { progress, unwatched, next, top5, leclerc, cd } = ctx;
+        const r = unwatched[0];
+        const ratio = progress.totalRounds ? progress.watchedRounds / progress.totalRounds : 0;
+        const circ = 2 * Math.PI * 24;
+        const offset = (circ * (1 - ratio)).toFixed(1);
+
+        const rows = top5
+          .map((d) => {
+            const isLec = d.name.toLowerCase().includes("leclerc");
+            return `<div class="bn-row${isLec ? " is-lec" : ""}">
+              <span class="bn-pos num">${d.position}</span>
+              <span class="team-dot" style="background:${esc(d.teamColor)}"></span>
+              <span class="bn-driver">${esc(d.name)}${isLec ? ` · #16` : ""}</span>
+              <span class="bn-pts-pill num">${d.points} pts</span>
+            </div>`;
+          })
+          .join("");
+
+        return `
+          <header class="bn-header">
+            <h1 class="bn-title">Ambiançage de pro</h1>
+            <div class="bn-pills">
+              <div class="bn-seg">
+                <button type="button" class="bn-seg-btn active">F1</button>
+                <button type="button" class="bn-seg-btn">MotoGP</button>
+              </div>
+              <span class="bn-year num">2026</span>
+            </div>
+          </header>
+
+          <main class="bn-grid">
+            <section class="bn-tile bn-span-2">
+              <div class="bn-hero-top">
+                <div>
+                  <h2 class="bn-hero-title">Bouclier actif · ${progress.unwatchedAvailableRounds} GP protégés</h2>
+                  <p class="bn-hero-sub">Coche ce que tu as déjà vu pour débloquer la suite.</p>
+                </div>
+                <div class="bn-ring-wrap">
+                  <svg viewBox="0 0 58 58" width="58" height="58" aria-hidden="true">
+                    <circle cx="29" cy="29" r="24" fill="none" stroke="#252934" stroke-width="5"/>
+                    <circle cx="29" cy="29" r="24" fill="none" stroke="#30D158" stroke-width="5" stroke-linecap="round"
+                      stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset}" transform="rotate(-90 29 29)"/>
+                  </svg>
+                  <span class="bn-ring-val num">${progress.watchedRounds}/${progress.totalRounds}</span>
+                </div>
+              </div>
+              <div class="bn-featured">
+                <div class="bn-feat-top">
+                  <span class="bn-feat-name">R${r.round} · ${esc(r.name)}</span>
+                  <span class="bn-star-pill num">${I.star} ${r.excitement ? r.excitement.rating.toFixed(1) : "—"}</span>
+                </div>
+                <div class="bn-chips">
+                  <button type="button" class="bn-chip">Qualifs</button>
+                  <button type="button" class="bn-chip">Course</button>
+                  <button type="button" class="bn-go">Tout vu</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="bn-tile bn-track-tile">
+              ${circuitSvg("#FF2D20", "bn-track-svg")}
+              <h2 class="bn-mini-title">Prochain GP 2027</h2>
+              <div>
+                <div class="bn-mini-big num">J-${cd.d}</div>
+                <div class="bn-mini-foot">${esc(next.roundName)} · ${esc(next.sessionLabel)}</div>
+              </div>
+            </section>
+
+            <section class="bn-tile bn-lec-tile">
+              <span class="bn-lec-badge">#16 LECLERC</span>
+              <div>
+                <div class="bn-mini-big num">P${leclerc ? leclerc.position : "—"}</div>
+                <div class="bn-lec-stats num">
+                  <span>${leclerc ? leclerc.points : 0} pts</span>
+                  <span>${leclerc ? leclerc.podiums : 0} pod</span>
+                </div>
+              </div>
+            </section>
+
+            <section class="bn-tile bn-span-2">
+              <div class="bn-stand-head">
+                <h2>Top 5 sans spoiler</h2>
+                <span class="num">Arrêté à R${ctx.lastRoundNum}</span>
+              </div>
+              ${rows}
+            </section>
+          </main>
+
+          <nav class="bn-nav" aria-label="Navigation">
+            <button type="button" class="bn-nav-item active"><span class="bn-nav-dot">${I.paddock}</span></button>
+            <button type="button" class="bn-nav-item">${I.trophy}</button>
+            <button type="button" class="bn-nav-item">${I.stats}</button>
+            <button type="button" class="bn-nav-item">${I.news}</button>
+            <button type="button" class="bn-nav-item">${I.users}</button>
+          </nav>
+        `;
+      }
+
+      function renderEditorial(ctx) {
+        const { progress, unwatched, next, top5, cd } = ctx;
+        const cards = unwatched
+          .slice(0, 2)
+          .map(
+            (r) => `<article class="ed-card">
+              <div class="ed-card-top">
+                <div>
+                  <div class="ed-gp">R${r.round} · ${esc(r.name)}</div>
+                  <div class="ed-sub">${esc(r.circuit)} — ${esc(r.excitement?.label || "")}</div>
+                </div>
+                <span class="ed-rating num">${I.star} ${r.excitement ? r.excitement.rating.toFixed(1) : "—"}</span>
+              </div>
+              <div class="ed-actions">
+                <button type="button" class="ed-chip">Qualifs</button>
+                ${r.hasSprint ? `<button type="button" class="ed-chip">Sprint</button>` : ""}
+                <button type="button" class="ed-chip">Course</button>
+                <button type="button" class="ed-btn-ok">Marquer vu</button>
+              </div>
+            </article>`
+          )
+          .join("");
+
+        const rows = top5
+          .map((d) => {
+            const isLec = d.name.toLowerCase().includes("leclerc");
+            return `<div class="ed-row${isLec ? " is-lec" : ""}">
+              <span class="ed-pos num">${d.position}.</span>
+              <span class="team-dot" style="background:${esc(d.teamColor)}"></span>
+              <span class="ed-driver">${esc(d.name)}${isLec ? `<span class="ed-lec">#16</span>` : ""}<span class="ed-team">${esc(d.constructor)}</span></span>
+              <span class="ed-pts num">${d.points} pts</span>
+            </div>`;
+          })
+          .join("");
+
+        return `
+          <header class="ed-header">
+            <div class="ed-top">
+              <h1 class="ed-title">Ambiançage de pro</h1>
+              <span class="ed-stamp">${I.shieldSm} ${progress.unwatchedAvailableRounds} GP sous scellés</span>
+            </div>
+            <div class="ed-controls">
+              <div class="ed-tabs">
+                <button type="button" class="ed-tab active">Formule 1</button>
+                <button type="button" class="ed-tab">MotoGP</button>
+              </div>
+              <span class="ed-edition num">Démo 2026 · ${progress.watchedRounds}/${progress.totalRounds}</span>
+            </div>
+          </header>
+
+          <main class="ed-main">
+            <div class="ed-sec-head">
+              <h2>À la une · Qu'as-tu déjà vu ?</h2>
+              <span>Sans spoiler</span>
+            </div>
+            <section class="ed-list">${cards}</section>
+
+            <section class="ed-dark-box">
+              ${circuitSvg("#FFFFFF", "ed-dark-track")}
+              <div>
+                <h2 class="ed-dark-title">${esc(next.roundName)}</h2>
+                <div class="ed-dark-sub">Saison 2027 · ${esc(formatParis(next.startUtc))}</div>
+              </div>
+              <div class="ed-dark-cd num">J-${cd.d}<small>${cd.h}h ${cd.m}m</small></div>
+            </section>
+
+            <div class="ed-sec-head">
+              <h2>Classement arrêté à R${ctx.lastRoundNum}</h2>
+              <span>Top 5</span>
+            </div>
+            <section class="ed-table">${rows}</section>
+          </main>
+
+          <nav class="ed-nav" aria-label="Navigation">
+            <button type="button" class="ed-nav-item active">${I.paddock}<span>Une</span></button>
+            <button type="button" class="ed-nav-item">${I.trophy}<span>Classement</span></button>
+            <button type="button" class="ed-nav-item">${I.stats}<span>Stats</span></button>
+            <button type="button" class="ed-nav-item">${I.news}<span>Actus</span></button>
+            <button type="button" class="ed-nav-item">${I.users}<span>Pronos</span></button>
+          </nav>
+        `;
+      }
+
+      function renderHeritage(ctx) {
+        const { progress, unwatched, next, top5, cd } = ctx;
+        const cards = unwatched
+          .slice(0, 2)
+          .map(
+            (r) => `<article class="hr-card">
+              <div class="hr-card-top">
+                <div>
+                  <div class="hr-gp">R${r.round} · ${esc(r.name)}</div>
+                  <div class="hr-sub">${esc(r.circuit)} · ${esc(r.excitement?.label || "")}</div>
+                </div>
+                <span class="hr-rating num">${I.star} ${r.excitement ? r.excitement.rating.toFixed(1) : "—"}</span>
+              </div>
+              <div class="hr-actions">
+                <button type="button" class="hr-chip">Qualifs</button>
+                ${r.hasSprint ? `<button type="button" class="hr-chip">Sprint</button>` : ""}
+                <button type="button" class="hr-chip">Course</button>
+                <button type="button" class="hr-btn-ok">Tout vu</button>
+              </div>
+            </article>`
+          )
+          .join("");
+
+        const rows = top5
+          .map((d) => {
+            const isLec = d.name.toLowerCase().includes("leclerc");
+            return `<div class="hr-row${isLec ? " is-lec" : ""}">
+              <span class="hr-pos num">${String(d.position).padStart(2, "0")}</span>
+              <span class="team-dot" style="background:${esc(d.teamColor)}"></span>
+              <span class="hr-driver">${esc(d.name)}${isLec ? `<span class="hr-lec">#16</span>` : ""}</span>
+              <span class="hr-pts num">${d.points} pts</span>
+            </div>`;
+          })
+          .join("");
+
+        return `
+          <header class="hr-header">
+            <div class="hr-top">
+              <h1 class="hr-title">Ambiançage de pro</h1>
+              <span class="hr-seal">${I.shieldSm} ${progress.unwatchedAvailableRounds} PROTÉGÉS</span>
+            </div>
+            <div class="hr-controls">
+              <div class="hr-seg">
+                <button type="button" class="hr-seg-btn active">F1</button>
+                <button type="button" class="hr-seg-btn">MotoGP</button>
+              </div>
+              <span class="hr-year">SAISON 2026 DÉMO</span>
+            </div>
+          </header>
+
+          <main class="hr-main">
+            <section class="hr-chrono">
+              ${circuitSvg("#D4B06A", "hr-chrono-track")}
+              <div class="hr-chrono-top">
+                <h2 class="hr-chrono-gp">${esc(next.roundName)} · 2027</h2>
+                <div class="hr-chrono-meta">${esc(formatParis(next.startUtc))} · ${esc(next.sessionLabel)}</div>
+              </div>
+              <div class="hr-chrono-dial num">${cd.d}J : ${cd.h}H : ${cd.m}M</div>
+            </section>
+
+            <div class="hr-sec-head">
+              <h2>Carnet de bord · Anti-spoiler</h2>
+              <span class="num">${progress.watchedRounds}/${progress.totalRounds} VUS</span>
+            </div>
+            <section class="hr-list">${cards}</section>
+
+            <div class="hr-sec-head">
+              <h2>Feuille de temps · Top 5</h2>
+              <span class="num">R${ctx.lastRoundNum}</span>
+            </div>
+            <section class="hr-sheet">${rows}</section>
+          </main>
+
+          <nav class="hr-nav" aria-label="Navigation">
+            <button type="button" class="hr-nav-item active">${I.paddock}<span>Paddock</span></button>
+            <button type="button" class="hr-nav-item">${I.trophy}<span>Classement</span></button>
+            <button type="button" class="hr-nav-item">${I.stats}<span>Stats</span></button>
+            <button type="button" class="hr-nav-item">${I.news}<span>Actus</span></button>
+            <button type="button" class="hr-nav-item">${I.users}<span>Pronos</span></button>
+          </nav>
+        `;
+      }
+
+      async function boot() {
+        const [d26, d27] = await Promise.all([
+          fetch("./data/f1_2026.json").then((r) => r.json()),
+          fetch("./data/f1_2027.json").then((r) => r.json()),
+        ]);
+        const watched = getDefaultWatchedState("f1", 2026, d26.rounds);
+        const progress = countWatchedProgress(d26.rounds, watched);
+        const unwatched = getUnwatchedAvailableRounds(d26.rounds, watched);
+        const standings = computeStandings("f1", d26.rounds, watched);
+        const next = getNextUpcomingSession(d27.rounds);
+        const leclerc = standings.drivers.find((d) => d.name.toLowerCase().includes("leclerc")) || null;
+
+        const ctx = {
+          progress,
+          unwatched,
+          next,
+          top5: standings.drivers.slice(0, 5),
+          leclerc,
+          lastRoundNum: standings.lastWatchedRound?.round || 0,
+          cd: countdownParts(next.startUtc),
+        };
+
+        const root = document.getElementById("phoneRoot");
+        if (style === "bento") root.innerHTML = renderBento(ctx);
+        else if (style === "editorial") root.innerHTML = renderEditorial(ctx);
+        else if (style === "heritage") root.innerHTML = renderHeritage(ctx);
+        else root.innerHTML = renderBroadcast(ctx);
+
+        if (document.fonts && document.fonts.ready) {
+          await document.fonts.ready;
+        }
+        window.__PREVIEW_READY = true;
+      }
+
+      boot();
+    </script>
+  </body>
+</html>

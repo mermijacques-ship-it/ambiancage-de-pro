@@ -1,0 +1,38 @@
+{
+  "name": "Ambiançage de pro — F1 & MotoGP Anti-Spoiler",
+  "short_name": "Ambiançage",
+  "description": "Classements, calendrier, statistiques, actus et pronos F1 & MotoGP garantis sans spoiler.",
+  "lang": "fr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0E1014",
+  "theme_color": "#0E1014",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Widget compact",
+      "url": "./widget.html",
+      "description": "Vue rapide F1 & MotoGP sans spoiler"
+    }
+  ]
+}

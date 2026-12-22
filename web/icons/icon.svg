@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="108" fill="#0E1014"/>
+  <rect x="28" y="28" width="456" height="456" rx="84" fill="#161920" stroke="#2A303C" stroke-width="6"/>
+  <!-- Telemetry arc -->
+  <path d="M 104 338 A 164 164 0 1 1 408 338" fill="none" stroke="#262C38" stroke-width="26" stroke-linecap="round"/>
+  <path d="M 104 338 A 164 164 0 0 1 256 112" fill="none" stroke="#E10600" stroke-width="26" stroke-linecap="round"/>
+  <path d="M 272 113 A 164 164 0 0 1 408 338" fill="none" stroke="#F97316" stroke-width="26" stroke-linecap="round"/>
+  <!-- Shield / Anti-spoiler emblem -->
+  <path d="M 256 172 L 330 202 L 330 264 C 330 314 297 352 256 372 C 215 352 182 314 182 264 L 182 202 Z" fill="#0E1014" stroke="#22C55E" stroke-width="10" stroke-linejoin="round"/>
+  <!-- Checkmark / safe race mark -->
+  <path d="M 222 268 L 246 292 L 294 240" fill="none" stroke="#22C55E" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Racing lights strip -->
+  <circle cx="196" cy="414" r="11" fill="#E10600"/>
+  <circle cx="236" cy="414" r="11" fill="#E10600"/>
+  <circle cx="276" cy="414" r="11" fill="#F97316"/>
+  <circle cx="316" cy="414" r="11" fill="#22C55E"/>
+</svg>
