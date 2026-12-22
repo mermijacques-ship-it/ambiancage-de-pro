@@ -10,6 +10,71 @@ export const SESSION_LABELS = {
   race: "Course",
 };
 
+const MOTOGP_CONSTRUCTOR_COLORS = {
+  Aprilia: "#A855F7",
+  Ducati: "#E10600",
+  KTM: "#F97316",
+  Honda: "#EF4444",
+  Yamaha: "#2563EB",
+};
+
+const MOTOGP_SATELLITE_TEAMS = [
+  ["trackhouse", "Trackhouse", "#0EA5E9"],
+  ["gresini", "Gresini", "#60A5FA"],
+  ["vr46", "VR46", "#FACC15"],
+  ["lcr", "LCR", "#22C55E"],
+  ["pramac", "Pramac", "#C026D3"],
+  ["tech3", "Tech3", "#F97316"],
+];
+
+export function roundHasSprint(round) {
+  return Boolean(round && round.hasSprint && round.sessions && round.sessions.sprint);
+}
+
+export function resolveTeamMeta(series, row = {}) {
+  const ctor = row.constructor || "Autre";
+  if (series === "motogp") {
+    if (row.teamDisplay && row.constructorColor && row.teamColor) {
+      return {
+        teamDisplay: row.teamDisplay,
+        teamColor: row.teamColor,
+        constructorColor: row.constructorColor,
+        isSatellite: Boolean(row.isSatellite),
+      };
+    }
+    let ctorColor = MOTOGP_CONSTRUCTOR_COLORS[ctor];
+    if (!ctorColor) {
+      const low = ctor.toLowerCase();
+      const found = Object.entries(MOTOGP_CONSTRUCTOR_COLORS).find(([k]) => low.includes(k.toLowerCase()));
+      ctorColor = found ? found[1] : row.constructorColor || "#94A3B8";
+    }
+    const teamLow = String(row.team || "").toLowerCase();
+    for (const [token, shortName, satColor] of MOTOGP_SATELLITE_TEAMS) {
+      if (teamLow.includes(token)) {
+        return {
+          teamDisplay: `${shortName} (${ctor})`,
+          teamColor: satColor || ctorColor,
+          constructorColor: ctorColor,
+          isSatellite: true,
+        };
+      }
+    }
+    return {
+      teamDisplay: ctor,
+      teamColor: ctorColor,
+      constructorColor: ctorColor,
+      isSatellite: false,
+    };
+  }
+  const color = row.constructorColor || row.teamColor || "#94A3B8";
+  return {
+    teamDisplay: ctor,
+    teamColor: row.teamColor || color,
+    constructorColor: color,
+    isSatellite: false,
+  };
+}
+
 const HOUR_MS = 3600 * 1000;
 
 export function getRoundSessionKeys(round) {
@@ -97,6 +162,7 @@ function _computeStandingsCore(series, rounds, watched, maxRoundInclusive = Infi
   let lastWatchedRound = null;
 
   function ensureDriver(row) {
+    const meta = resolveTeamMeta(series, row);
     if (!driversMap.has(row.driverId)) {
       driversMap.set(row.driverId, {
         driverId: row.driverId,
@@ -107,7 +173,10 @@ function _computeStandingsCore(series, rounds, watched, maxRoundInclusive = Infi
         constructorId: row.constructorId || row.constructor || "",
         constructor: row.constructor || "Autre",
         team: row.team || row.constructor || "Autre",
-        teamColor: row.teamColor || "#94A3B8",
+        teamDisplay: meta.teamDisplay,
+        teamColor: meta.teamColor,
+        constructorColor: meta.constructorColor,
+        isSatellite: meta.isSatellite,
         points: 0,
         wins: 0,
         podiums: 0,
@@ -127,17 +196,22 @@ function _computeStandingsCore(series, rounds, watched, maxRoundInclusive = Infi
     // Keep latest team metadata
     d.constructor = row.constructor || d.constructor;
     d.team = row.team || d.team;
-    d.teamColor = row.teamColor || d.teamColor;
+    d.teamDisplay = meta.teamDisplay || d.teamDisplay;
+    d.teamColor = meta.teamColor || d.teamColor;
+    d.constructorColor = meta.constructorColor || d.constructorColor;
+    d.isSatellite = meta.isSatellite;
     return d;
   }
 
   function ensureCtor(row) {
     const cname = row.constructor || "Autre";
+    const meta = resolveTeamMeta(series, row);
     if (!ctorsMap.has(cname)) {
       ctorsMap.set(cname, {
         constructor: cname,
         constructorId: row.constructorId || cname.toLowerCase(),
-        teamColor: row.teamColor || "#94A3B8",
+        teamColor: meta.constructorColor,
+        constructorColor: meta.constructorColor,
         points: 0,
         wins: 0,
         podiums: 0,
@@ -329,7 +403,13 @@ export function computeSpoilerCutoffUtc(rounds = [], watched = {}, nowUtc = new 
 
   for (const r of sortedRounds) {
     const bufferHours = r.noteTimesLocal ? 10 : 2;
-    for (const k of getRoundSessionKeys(r)) {
+    const orderedKeys = [...getRoundSessionKeys(r)].sort((a, b) => {
+      const am = r.sessions[a]?.startUtc ? Date.parse(r.sessions[a].startUtc) : NaN;
+      const bm = r.sessions[b]?.startUtc ? Date.parse(r.sessions[b].startUtc) : NaN;
+      if (Number.isFinite(am) && Number.isFinite(bm) && am !== bm) return am - bm;
+      return SESSION_ORDER.indexOf(a) - SESSION_ORDER.indexOf(b);
+    });
+    for (const k of orderedKeys) {
       const s = r.sessions[k];
       if (!s) continue;
       const startMs = s.startUtc ? Date.parse(s.startUtc) : NaN;
@@ -453,8 +533,10 @@ export function computeStats(series, rounds = [], watched = {}) {
               driverId: row.driverId,
               name: row.name,
               code: row.code,
+              number: row.number || 0,
               constructor: row.constructor,
-              teamColor: row.teamColor,
+              teamDisplay: resolveTeamMeta(series, row).teamDisplay,
+              teamColor: resolveTeamMeta(series, row).teamColor,
               round: r.round,
               roundName: r.name,
               grid: row.grid,
@@ -540,7 +622,10 @@ export function computeStats(series, rounds = [], watched = {}) {
     name: d.name,
     number: d.number,
     constructor: d.constructor,
+    teamDisplay: d.teamDisplay,
     teamColor: d.teamColor,
+    constructorColor: d.constructorColor,
+    isSatellite: d.isSatellite,
     isLeclerc: series === "f1" && d.name.toLowerCase().includes("leclerc"),
     pointsByRound: d.history,
   }));
@@ -569,6 +654,7 @@ export function computeStats(series, rounds = [], watched = {}) {
   return {
     watchedRoundsCount: standings.watchedRoundsCount,
     totalRounds: rounds.length,
+    hasAnySprint: rounds.some((r) => roundHasSprint(r)),
     lastRoundName: standings.lastWatchedRound?.name || null,
     kpis: {
       totalRacesWatched,
@@ -591,16 +677,28 @@ export function scorePronos(rounds = [], watched = {}, pronosByPlayer = {}, play
   const byRound = {};
   const totals = {};
   for (const p of players) {
-    totals[p] = { player: p, totalPoints: 0, exactPoles: 0, exactPodiums: 0, exactOrderBonuses: 0, scoredRounds: 0 };
+    totals[p] = {
+      player: p,
+      totalPoints: 0,
+      exactPoles: 0,
+      exactSprints: 0,
+      exactPodiums: 0,
+      exactOrderBonuses: 0,
+      scoredRounds: 0,
+    };
   }
 
   for (const r of [...rounds].sort((a, b) => a.round - b.round)) {
+    const hasSprint = roundHasSprint(r);
     const qSess = r.sessions?.qualif;
+    const sSess = hasSprint ? r.sessions.sprint : null;
     const rSess = r.sessions?.race;
     const revealedQualif = Boolean(qSess?.hasResults && isSessionWatched(watched, r.round, "qualif"));
+    const revealedSprint = Boolean(hasSprint && sSess?.hasResults && isSessionWatched(watched, r.round, "sprint"));
     const revealedRace = Boolean(rSess?.hasResults && isSessionWatched(watched, r.round, "race"));
 
     const actualPole = revealedQualif ? qSess.results.find((x) => x.position === 1)?.driverId : null;
+    const actualSprintP1 = revealedSprint ? sSess.results.find((x) => x.position === 1)?.driverId : null;
     const actualP1 = revealedRace ? rSess.results.find((x) => x.position === 1)?.driverId : null;
     const actualP2 = revealedRace ? rSess.results.find((x) => x.position === 2)?.driverId : null;
     const actualP3 = revealedRace ? rSess.results.find((x) => x.position === 3)?.driverId : null;
@@ -610,6 +708,7 @@ export function scorePronos(rounds = [], watched = {}, pronosByPlayer = {}, play
     for (const p of players) {
       const pick = pronosByPlayer?.[p]?.[String(r.round)] || null;
       let polePts = 0;
+      let sprintPts = 0;
       let racePts = 0;
       let exactOrder = false;
       let podiumHits = 0;
@@ -618,6 +717,10 @@ export function scorePronos(rounds = [], watched = {}, pronosByPlayer = {}, play
         if (revealedQualif && actualPole && pick.pole && pick.pole === actualPole) {
           polePts = 3;
           totals[p].exactPoles += 1;
+        }
+        if (hasSprint && revealedSprint && actualSprintP1 && pick.sprint && pick.sprint === actualSprintP1) {
+          sprintPts = 3;
+          totals[p].exactSprints += 1;
         }
         if (revealedRace && actualP1 && actualP2 && actualP3) {
           const picks = [
@@ -647,11 +750,12 @@ export function scorePronos(rounds = [], watched = {}, pronosByPlayer = {}, play
         }
       }
 
-      const sum = polePts + racePts;
+      const sum = polePts + sprintPts + racePts;
       totals[p].totalPoints += sum;
       roundScores[p] = {
-        hasPick: Boolean(pick && (pick.pole || pick.p1 || pick.p2 || pick.p3)),
+        hasPick: Boolean(pick && (pick.pole || (hasSprint && pick.sprint) || pick.p1 || pick.p2 || pick.p3)),
         polePts,
+        sprintPts,
         racePts,
         exactOrder,
         podiumHits,
@@ -660,7 +764,9 @@ export function scorePronos(rounds = [], watched = {}, pronosByPlayer = {}, play
     }
 
     byRound[String(r.round)] = {
+      hasSprint,
       revealedQualif,
+      revealedSprint,
       revealedRace,
       scores: roundScores,
     };

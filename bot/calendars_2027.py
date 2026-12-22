@@ -28,6 +28,46 @@ MOTOGP_CONSTRUCTOR_COLORS: dict[str, str] = {
     "Yamaha": "#2563EB",
 }
 
+# (substring_match, short_name, satellite_color_or_none_to_inherit_parent)
+MOTOGP_SATELLITE_TEAMS: list[tuple[str, str, str | None]] = [
+    ("trackhouse", "Trackhouse", "#0EA5E9"),
+    ("gresini", "Gresini", "#60A5FA"),
+    ("vr46", "VR46", "#FACC15"),
+    ("lcr", "LCR", "#22C55E"),
+    ("pramac", "Pramac", "#C026D3"),
+    ("tech3", "Tech3", "#F97316"),
+]
+
+
+def resolve_motogp_team_meta(team_name: str | None, constructor_name: str) -> dict:
+    """Resolve display label, team color, parent constructor color, and satellite flag."""
+    ctor = (constructor_name or "Autre").strip()
+    ctor_color = MOTOGP_CONSTRUCTOR_COLORS.get(ctor)
+    if not ctor_color:
+        ctor_low = ctor.lower()
+        for k, v in MOTOGP_CONSTRUCTOR_COLORS.items():
+            if k.lower() in ctor_low:
+                ctor_color = v
+                break
+    ctor_color = ctor_color or "#94A3B8"
+
+    team_low = (team_name or "").lower()
+    for token, short_name, sat_color in MOTOGP_SATELLITE_TEAMS:
+        if token in team_low:
+            return {
+                "teamDisplay": f"{short_name} ({ctor})",
+                "teamColor": sat_color or ctor_color,
+                "constructorColor": ctor_color,
+                "isSatellite": True,
+            }
+
+    return {
+        "teamDisplay": ctor,
+        "teamColor": ctor_color,
+        "constructorColor": ctor_color,
+        "isSatellite": False,
+    }
+
 # (round, name_fr, circuit, locality, country_fr, country_code, date_start, date_end, has_sprint, qualif_utc, sprint_utc, race_utc)
 _F1_2027_RAW = [
     (1, "GP de Bahreïn", "Bahrain International Circuit", "Sakhir", "Bahreïn", "BH", "2027-03-12", "2027-03-14", True, "2027-03-13T16:00:00Z", "2027-03-13T12:00:00Z", "2027-03-14T15:00:00Z"),

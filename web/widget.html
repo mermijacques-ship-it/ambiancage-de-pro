@@ -3,16 +3,17 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#0E1014" />
+    <meta name="theme-color" content="#0B0C10" />
     <title>Widget — Ambiançage de pro</title>
     <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
     <style>
       :root {
-        --bg: #0e1014;
-        --card: #161920;
-        --border: #282e3a;
-        --text: #f3f5f8;
-        --muted: #a1abc0;
+        --bg: #0b0c10;
+        --card: #13161e;
+        --card-elev: #191d27;
+        --border: rgba(255, 255, 255, 0.07);
+        --text: #f5f7fb;
+        --muted: #939db2;
         --f1: #e10600;
         --mgp: #f97316;
         --safe: #22c55e;
@@ -21,7 +22,7 @@
       * { box-sizing: border-box; }
       body {
         margin: 0;
-        padding: 10px;
+        padding: 12px;
         background: var(--bg);
         color: var(--text);
         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -31,11 +32,12 @@
         margin: 0 auto;
         background: var(--card);
         border: 1px solid var(--border);
-        border-radius: 16px;
-        padding: 12px;
+        border-radius: 22px;
+        padding: 14px;
         display: flex;
         flex-direction: column;
         gap: 10px;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
       }
       .w-top {
         display: flex;
@@ -46,24 +48,26 @@
       .w-brand {
         display: flex;
         align-items: center;
-        gap: 6px;
+        gap: 7px;
         font-weight: 700;
+        letter-spacing: -0.01em;
       }
       .w-brand img {
         width: 18px;
         height: 18px;
+        border-radius: 5px;
       }
       .w-safe {
         display: inline-flex;
         align-items: center;
-        gap: 4px;
+        gap: 5px;
         color: #4ade80;
         font-weight: 600;
-        font-size: 0.7rem;
-        padding: 2px 7px;
+        font-size: 0.69rem;
+        padding: 3px 8px;
         border-radius: 999px;
         background: rgba(34, 197, 94, 0.14);
-        border: 1px solid rgba(34, 197, 94, 0.3);
+        border: 1px solid rgba(34, 197, 94, 0.28);
       }
       .w-grid {
         display: grid;
@@ -71,10 +75,10 @@
         gap: 8px;
       }
       .w-col {
-        background: #1e222b;
+        background: var(--card-elev);
         border: 1px solid var(--border);
-        border-radius: 12px;
-        padding: 10px;
+        border-radius: 16px;
+        padding: 11px;
         display: flex;
         flex-direction: column;
         gap: 4px;

@@ -92,6 +92,39 @@ class TestCalendarsAndBot(unittest.TestCase):
         self.assertEqual(dict(ctors)["Aprilia"], 37.0)  # 12 (sprint best) + 25 (race best)
         self.assertEqual(dict(ctors)["Ducati"], 23.0)
 
+    def test_motogp_satellite_and_factory_team_meta(self) -> None:
+        sat_cases = [
+            ("SuperFile Trackhouse MotoGP Team", "Aprilia", "Trackhouse (Aprilia)", "#0EA5E9", "#A855F7"),
+            ("BK8 Gresini Racing MotoGP", "Ducati", "Gresini (Ducati)", "#60A5FA", "#E10600"),
+            ("Pertamina Enduro VR46 Racing Team", "Ducati", "VR46 (Ducati)", "#FACC15", "#E10600"),
+            ("Castrol Honda LCR", "Honda", "LCR (Honda)", "#22C55E", "#EF4444"),
+            ("Prima Pramac Yamaha MotoGP", "Yamaha", "Pramac (Yamaha)", "#C026D3", "#2563EB"),
+            ("Red Bull KTM Tech3", "KTM", "Tech3 (KTM)", "#F97316", "#F97316"),
+        ]
+        for team, ctor, exp_label, exp_color, exp_parent in sat_cases:
+            meta = calendars_2027.resolve_motogp_team_meta(team, ctor)
+            self.assertTrue(meta["isSatellite"], team)
+            self.assertEqual(meta["teamDisplay"], exp_label)
+            self.assertEqual(meta["teamColor"], exp_color)
+            self.assertEqual(meta["constructorColor"], exp_parent)
+
+        factory_cases = [
+            ("Aprilia Racing", "Aprilia", "#A855F7"),
+            ("Ducati Lenovo Team", "Ducati", "#E10600"),
+            ("Honda HRC Castrol", "Honda", "#EF4444"),
+            ("Red Bull KTM Factory Racing", "KTM", "#F97316"),
+            ("Monster Energy Yamaha MotoGP Team", "Yamaha", "#2563EB"),
+        ]
+        for team, ctor, exp_color in factory_cases:
+            meta = calendars_2027.resolve_motogp_team_meta(team, ctor)
+            self.assertFalse(meta["isSatellite"], team)
+            self.assertEqual(meta["teamDisplay"], ctor)
+            self.assertEqual(meta["teamColor"], exp_color)
+            self.assertEqual(meta["constructorColor"], exp_color)
+
+    def test_f1_brazilian_gp_french_name(self) -> None:
+        self.assertEqual(fetch_data.F1_RACE_NAMES_FR["Brazilian Grand Prix"], "GP du Brésil")
+
 
 if __name__ == "__main__":
     unittest.main()

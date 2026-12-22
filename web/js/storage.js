@@ -113,13 +113,16 @@ export async function fetchSupabasePronos(series, season) {
   if (!isSupabaseConfigured()) return null;
   const { url, anonKey, leagueCode } = APP_CONFIG.supabase;
   const base = url.replace(/\/+$/, "");
-  const query = `${base}/rest/v1/pronos?league_code=eq.${encodeURIComponent(leagueCode)}&series=eq.${encodeURIComponent(series)}&season=eq.${encodeURIComponent(String(season))}&select=player,round,pole,p1,p2,p3,updated_at`;
-  const resp = await fetch(query, {
-    headers: {
-      apikey: anonKey,
-      Authorization: `Bearer ${anonKey}`,
-    },
-  });
+  const headers = {
+    apikey: anonKey,
+    Authorization: `Bearer ${anonKey}`,
+  };
+  const prefix = `${base}/rest/v1/pronos?league_code=eq.${encodeURIComponent(leagueCode)}&series=eq.${encodeURIComponent(series)}&season=eq.${encodeURIComponent(String(season))}`;
+  let resp = await fetch(`${prefix}&select=player,round,pole,sprint_winner,p1,p2,p3,updated_at`, { headers });
+  if (resp.status === 400) {
+    // Graceful fallback if remote table has not yet added sprint_winner
+    resp = await fetch(`${prefix}&select=player,round,pole,p1,p2,p3,updated_at`, { headers });
+  }
   if (!resp.ok) throw new Error(`Supabase HTTP ${resp.status}`);
   const rows = await resp.json();
   const merged = { stouf: {}, jacques: {} };
@@ -128,6 +131,7 @@ export async function fetchSupabasePronos(series, season) {
     if (!merged[p]) merged[p] = {};
     merged[p][String(row.round)] = {
       pole: row.pole || "",
+      sprint: row.sprint_winner || "",
       p1: row.p1 || "",
       p2: row.p2 || "",
       p3: row.p3 || "",
@@ -141,27 +145,39 @@ export async function upsertSupabaseProno(series, season, player, round, pick) {
   if (!isSupabaseConfigured()) return false;
   const { url, anonKey, leagueCode } = APP_CONFIG.supabase;
   const base = url.replace(/\/+$/, "");
-  const resp = await fetch(`${base}/rest/v1/pronos`, {
+  const headers = {
+    apikey: anonKey,
+    Authorization: `Bearer ${anonKey}`,
+    "Content-Type": "application/json",
+    Prefer: "resolution=merge-duplicates",
+  };
+  const payload = {
+    league_code: leagueCode,
+    series,
+    season: Number(season),
+    player,
+    round: Number(round),
+    pole: pick.pole || null,
+    sprint_winner: pick.sprint || null,
+    p1: pick.p1 || null,
+    p2: pick.p2 || null,
+    p3: pick.p3 || null,
+    updated_at: new Date().toISOString(),
+  };
+  let resp = await fetch(`${base}/rest/v1/pronos`, {
     method: "POST",
-    headers: {
-      apikey: anonKey,
-      Authorization: `Bearer ${anonKey}`,
-      "Content-Type": "application/json",
-      Prefer: "resolution=merge-duplicates",
-    },
-    body: JSON.stringify({
-      league_code: leagueCode,
-      series,
-      season: Number(season),
-      player,
-      round: Number(round),
-      pole: pick.pole || null,
-      p1: pick.p1 || null,
-      p2: pick.p2 || null,
-      p3: pick.p3 || null,
-      updated_at: new Date().toISOString(),
-    }),
+    headers,
+    body: JSON.stringify(payload),
   });
+  if (resp.status === 400) {
+    // Graceful fallback if remote table lacks sprint_winner
+    delete payload.sprint_winner;
+    resp = await fetch(`${base}/rest/v1/pronos`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    });
+  }
   if (!resp.ok) throw new Error(`Supabase upsert HTTP ${resp.status}`);
   return true;
 }

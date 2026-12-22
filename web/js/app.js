@@ -11,6 +11,8 @@ import {
   getUnwatchedAvailableRounds,
   isRoundFullyWatched,
   isSessionWatched,
+  resolveTeamMeta,
+  roundHasSprint,
   scorePronos,
 } from "./spoiler-engine.js";
 import {
@@ -29,14 +31,13 @@ import {
 } from "./storage.js";
 
 const SVG = {
-  check: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`,
-  shield: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
-  shieldOk: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>`,
-  lock: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`,
-  star: `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`,
-  clock: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`,
-  ext: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>`,
-  eye: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>`,
+  check: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`,
+  lock: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`,
+  shieldOk: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>`,
+  star: `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`,
+  clock: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`,
+  ext: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>`,
+  eye: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>`,
 };
 
 function esc(str) {
@@ -45,6 +46,35 @@ function esc(str) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+function badgeInkColor(hex) {
+  const clean = String(hex || "").replace("#", "");
+  if (clean.length !== 6) return "#FFFFFF";
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const c = parseInt(clean.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.26 ? "#0B0C10" : "#FFFFFF";
+}
+
+function renderNumBadge(number, color, size = "md") {
+  const bg = color || "#334155";
+  const fg = badgeInkColor(bg);
+  const label = number ? `#${number}` : "—";
+  return `<span class="num-badge ${size}" style="--badge-bg:${esc(bg)};--badge-fg:${fg}">${esc(label)}</span>`;
+}
+
+function driverTeamLabel(series, d) {
+  return resolveTeamMeta(series, d).teamDisplay;
+}
+
+function driverTeamColor(series, d) {
+  return resolveTeamMeta(series, d).teamColor;
+}
+
+function renderSprintTag(round) {
+  return roundHasSprint(round) ? `<span class="sprint-pill">Sprint</span>` : "";
 }
 
 function formatParisFull(iso) {
@@ -71,9 +101,9 @@ function formatRelativeFr(iso) {
   if (mins < 1) return "À l'instant";
   if (mins < 60) return `Il y a ${mins} min`;
   const hrs = Math.round(mins / 60);
-  if (hrs < 24) return `Il y a ${hrs} h`;
+  if (hrs < 24) return `Il y a ${hrs}h`;
   const days = Math.round(hrs / 24);
-  if (days < 30) return `Il y a ${days} j`;
+  if (days < 30) return `Il y a ${days}j`;
   return new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", year: "numeric" }).format(
     new Date(iso)
   );
@@ -87,7 +117,17 @@ function formatDelta(delta) {
 
 function renderStars(exc) {
   if (!exc) return "";
-  return `<span class="stars" title="${esc(exc.label)}">${SVG.star} ${exc.rating.toFixed(1)}</span>`;
+  const cls = exc.rating >= 3.5 ? "stars" : "stars is-mid";
+  return `<span class="${cls}" title="${esc(exc.label)}">${exc.rating.toFixed(1)} ${SVG.star}</span>`;
+}
+
+function pad2(n) {
+  return String(n).padStart(2, "0");
+}
+
+function shortDriverName(full) {
+  const parts = String(full || "").trim().split(/\s+/);
+  return parts.length > 1 ? parts[parts.length - 1] : full;
 }
 
 const prefs = loadPrefs();
@@ -103,9 +143,12 @@ const state = {
   standingsSub: "drivers",
   statsSort: "points",
   expandedRound: null,
+  expandedSprintRound: null,
+  newsSource: "all",
+  newsFoldOpen: false,
   revealedNewsIds: new Set(),
   player: loadActivePlayer(),
-  pronoRound: 1,
+  pronoRound: null,
   datasets: {},
   news: { f1: [], motogp: [] },
   meta: null,
@@ -183,12 +226,14 @@ function updateWatched(mutator) {
 function syncHeaderControls() {
   document.documentElement.setAttribute("data-series", state.series);
   document.querySelectorAll("[data-series-btn]").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.seriesBtn === state.series);
-    btn.setAttribute("aria-pressed", String(btn.dataset.seriesBtn === state.series));
+    const active = btn.dataset.seriesBtn === state.series;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", String(active));
   });
   document.querySelectorAll("[data-season-btn]").forEach((btn) => {
-    btn.classList.toggle("active", Number(btn.dataset.seasonBtn) === state.season);
-    btn.setAttribute("aria-pressed", String(Number(btn.dataset.seasonBtn) === state.season));
+    const active = Number(btn.dataset.seasonBtn) === state.season;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", String(active));
   });
   document.querySelectorAll("[data-tab-btn]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.tabBtn === state.tab);
@@ -198,19 +243,19 @@ function syncHeaderControls() {
   const watched = currentWatched();
   const progress = countWatchedProgress(data.rounds, watched);
   const newsFiltered = filterNewsAntiSpoiler(state.news[state.series] || [], state.series, data.rounds, watched);
+  const seasonLabel = state.season === 2026 ? "Démo 2026" : "Saison 2027";
 
   const pill = document.getElementById("shieldStatusPill");
   if (pill) {
     if (progress.unwatchedAvailableRounds > 0) {
-      pill.className = "shield-pill is-shielded";
-      pill.innerHTML = `${SVG.shield} ${progress.unwatchedAvailableRounds} GP protégé${progress.unwatchedAvailableRounds > 1 ? "s" : ""}`;
+      pill.className = "status-chip is-shielded";
+      pill.innerHTML = `<span class="status-dot"></span> ${seasonLabel} · ${progress.unwatchedAvailableRounds} GP protégé${progress.unwatchedAvailableRounds > 1 ? "s" : ""}`;
     } else {
-      pill.className = "shield-pill is-safe";
-      pill.innerHTML = `${SVG.shieldOk} 0 spoiler`;
+      pill.className = "status-chip is-safe";
+      pill.innerHTML = `<span class="status-dot"></span> ${seasonLabel} · 0 spoiler`;
     }
   }
 
-  // Badge on Actus tab when articles are locked
   const newsBtn = document.querySelector('[data-tab-btn="news"]');
   if (newsBtn) {
     const oldBadge = newsBtn.querySelector(".nav-badge");
@@ -237,6 +282,31 @@ function renderSessionChips(round, watched) {
     .join("");
 }
 
+function renderFrenchStrip(drivers, series) {
+  const fr = drivers.filter((d) => {
+    const nat = (d.nationality || "").toLowerCase();
+    if (nat === "french" || nat === "fr" || nat === "fra" || nat === "france") return true;
+    const n = (d.name || "").toLowerCase();
+    return ["zarco", "quartararo"].some((t) => n.includes(t));
+  });
+  if (!fr.length) return "";
+  return `
+    <div class="french-strip">
+      <div class="french-strip-lbl">Français</div>
+      <div class="french-strip-row">
+        ${fr
+          .map(
+            (f) => `<span class="french-pill">
+              ${renderNumBadge(f.number, driverTeamColor(series, f), "sm")}
+              <span>${esc(f.code)} · P${f.position} (${f.points})</span>
+              <span class="sub">${esc(driverTeamLabel(series, f))}</span>
+            </span>`
+          )
+          .join("")}
+      </div>
+    </div>`;
+}
+
 function renderPaddock(container) {
   const data = currentDataset();
   const watched = currentWatched();
@@ -247,40 +317,36 @@ function renderPaddock(container) {
   const nextCurrent = getNextUpcomingSession(data.rounds);
   const nextUpcoming = nextCurrent || (state.season === 2026 ? getNextUpcomingSession(currentNextYearDataset().rounds) : null);
 
-  const demoNotice =
-    state.season === 2026
-      ? `<div class="notice-bar">
-          <div><strong>Mode Démo 2026</strong> — Vraie saison 2026 (${progress.watchedRounds}/${progress.totalRounds} GP vus).</div>
-          <div class="notice-actions">
-            <button type="button" class="btn btn-secondary btn-sm" id="resetDemoBtn">Réinitialiser</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="markAllWatchedBtn">Tout vu</button>
-          </div>
-        </div>`
-      : `<div class="notice-bar">
-          <div><strong>Saison 2027</strong> — ${data.rounds.length} Grands Prix officiels (${progress.watchedRounds}/${progress.totalRounds} vus).</div>
-          <div class="notice-actions">
-            <button type="button" class="btn btn-secondary btn-sm" id="openChecklistBtn2">Calendrier</button>
-          </div>
-        </div>`;
+  const firstUnwatched = unwatched[0] || null;
+  const heroHeading = standings.lastWatchedRound
+    ? `Arrêté au ${esc(standings.lastWatchedRound.name)} (R${standings.lastWatchedRound.round})`
+    : progress.availableRounds === 0
+      ? `Saison ${state.season} prête au départ`
+      : `Aucune séance encore cochée`;
 
-  const checkInHtml = unwatched.length
-    ? unwatched
-        .slice(0, 4)
-        .map((r) => {
-          const exc = r.excitement;
-          const tags = (exc?.tags || []).map((t) => `<span class="neutral-tag">${esc(t)}</span>`).join("");
-          return `
-            <div class="checkin-item">
-              <div class="checkin-top">
+  const heroBadge =
+    progress.unwatchedAvailableRounds > 0
+      ? `<span class="amber-pill">${progress.unwatchedAvailableRounds} GP protégé${progress.unwatchedAvailableRounds > 1 ? "s" : ""}</span>`
+      : `<span class="status-chip is-safe" style="width:fit-content"><span class="status-dot"></span> Tout est débloqué · 0 spoiler</span>`;
+
+  const unwatchedRowsHtml = unwatched.length
+    ? `<div class="unwatched-list">
+        ${unwatched
+          .slice(0, 3)
+          .map((r) => {
+            const exc = r.excitement;
+            const tags = (exc?.tags || []).map((t) => `<span class="neutral-tag">${esc(t)}</span>`).join("");
+            return `<div class="unwatched-row">
+              <div class="unwatched-row-top">
                 <div>
-                  <div class="round-name"><span class="round-badge">R${r.round}</span> ${esc(r.name)}</div>
-                  <div class="round-circuit">${esc(r.circuit || r.locality)}</div>
+                  <div class="round-label">R${r.round} · ${esc(r.name)} ${renderSprintTag(r)}</div>
+                  <div class="round-sub">${esc(r.circuit || r.locality)}</div>
                 </div>
                 ${
                   exc
-                    ? `<div class="excitement-wrap">
+                    ? `<div class="excitement-inline">
                         ${renderStars(exc)}
-                        <span class="excitement-label">${esc(exc.label)}</span>
+                        <span class="excitement-text">${esc(exc.label)}</span>
                       </div>`
                     : ""
                 }
@@ -288,32 +354,76 @@ function renderPaddock(container) {
               ${tags ? `<div class="tags-row">${tags}</div>` : ""}
               <div class="session-chips">
                 ${renderSessionChips(r, watched)}
-                <button type="button" class="btn btn-safe btn-sm" style="margin-left:auto" data-mark-round-all="${r.round}">Tout vu</button>
               </div>
             </div>`;
-        })
-        .join("")
+          })
+          .join("")}
+      </div>`
     : progress.availableRounds === 0
-      ? `<div class="empty-state-inline">
-          Aucune séance disputée pour le moment. Dès le premier Grand Prix, le bouclier anti-spoiler et les coches apparaîtront ici automatiquement.
+      ? `<div class="empty-state-inline">Aucune séance disputée pour le moment. Dès le premier Grand Prix, le bouclier anti-spoiler et les coches apparaîtront ici automatiquement.</div>`
+      : `<div class="empty-state-inline">Toutes les séances disponibles sont marquées vues. Classements, stats et actus sont entièrement débloqués.</div>`;
+
+  const primaryCta = firstUnwatched
+    ? `<button type="button" class="btn btn-cta-pill" data-mark-round-all="${firstUnwatched.round}">J'ai vu R${firstUnwatched.round} · Tout débloquer</button>`
+    : "";
+
+  const utilityBar = `
+    <div class="utility-actions">
+      <button type="button" class="btn btn-secondary btn-sm" id="openChecklistBtn">Calendrier (${progress.watchedRounds}/${progress.totalRounds})</button>
+      ${
+        state.season === 2026
+          ? `<div class="utility-actions-group">
+              <button type="button" class="btn btn-secondary btn-sm" id="resetDemoBtn">Réinitialiser</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="markAllWatchedBtn">Tout vu</button>
+            </div>`
+          : ""
+      }
+    </div>`;
+
+  const top3 = standings.drivers.slice(0, 3);
+  const top3Html = top3.length
+    ? `<div class="top3-grid">
+        ${top3
+          .map(
+            (d) => `<div class="top3-card">
+              ${renderNumBadge(d.number, driverTeamColor(state.series, d), "md")}
+              <div class="top3-code">${esc(d.code)}</div>
+              <div class="top3-pts num">${d.points}</div>
+              <div class="top3-team">${esc(driverTeamLabel(state.series, d))}</div>
+            </div>`
+          )
+          .join("")}
+      </div>`
+    : `<div class="empty-state-inline">Coche une course ci-dessus pour afficher le Top 3 sans spoiler.</div>`;
+
+  const leclercRow =
+    state.series === "f1"
+      ? standings.drivers.find((d) => d.name.toLowerCase().includes("leclerc"))
+      : null;
+  const focusStrip =
+    state.series === "f1" && leclercRow
+      ? `<div class="leclerc-strip">
+          ${renderNumBadge(leclercRow.number || 16, "#E8002D", "sm")}
+          <span>${esc(leclercRow.name)}</span>
+          <span class="meta num">P${leclercRow.position} · ${leclercRow.points} pts</span>
         </div>`
-      : `<div class="empty-state-inline">
-          Toutes les séances disponibles sont marquées comme vues. Les classements, statistiques et actus sont entièrement débloqués.
-        </div>`;
+      : state.series === "motogp" && standings.drivers.length
+        ? renderFrenchStrip(standings.drivers, state.series)
+        : "";
 
   const nextHtml = nextUpcoming
-    ? `<section class="panel countdown-panel">
-        <div class="panel-header" style="margin-bottom:0">
+    ? `<section class="card countdown-card">
+        <div class="card-head" style="margin-bottom:0">
           <div>
-            <h2 class="panel-title">Prochaine séance${!nextCurrent ? " (2027)" : ""}</h2>
-            <p class="panel-sub">${esc(nextUpcoming.roundName)} · ${esc(nextUpcoming.circuit)}</p>
+            <h2 class="card-title">Prochaine séance${!nextCurrent ? " (2027)" : ""}</h2>
+            <p class="card-sub">${esc(nextUpcoming.roundName)} · ${esc(nextUpcoming.circuit)}</p>
           </div>
           <span class="neutral-tag">${SVG.clock} ${esc(nextUpcoming.sessionLabel)}</span>
         </div>
         <div class="countdown-main">
           <div>
-            <div class="countdown-title">${formatParisFull(nextUpcoming.startUtc)}</div>
-            <div class="countdown-time">Heure française${nextUpcoming.timesEstimated ? " (estimée, à confirmer)" : ""}</div>
+            <div class="countdown-date">${formatParisFull(nextUpcoming.startUtc)}</div>
+            <div class="countdown-note">Heure française${nextUpcoming.timesEstimated ? " (estimée)" : ""}</div>
           </div>
           <div class="countdown-clock" id="countdownClock" data-target-utc="${esc(nextUpcoming.startUtc)}">
             <div class="cd-unit"><span class="cd-num num" data-cd="d">--</span><span class="cd-lbl">j</span></div>
@@ -325,55 +435,27 @@ function renderPaddock(container) {
       </section>`
     : "";
 
-  const top5Rows = standings.drivers.slice(0, 5);
-  const previewHtml = top5Rows.length
-    ? `<div class="table-wrap"><table class="data-table">
-        <thead><tr><th>Pos</th><th>${state.series === "f1" ? "Pilote" : "Pilote MotoGP"}</th><th class="r">Pts</th><th class="r">V</th></tr></thead>
-        <tbody>
-          ${top5Rows
-            .map((d) => {
-              const isLec = state.series === "f1" && d.name.toLowerCase().includes("leclerc");
-              return `<tr class="${isLec ? "is-leclerc" : ""}">
-                <td class="num"><span class="pos-num">${d.position}</span>${formatDelta(d.deltaPos)}</td>
-                <td><div class="driver-cell"><span class="team-dot" style="background:${esc(d.teamColor)}"></span><div><div class="driver-name">${esc(d.name)}${isLec ? `<span class="lec-tag">#16</span>` : ""}</div><div class="driver-team">${esc(d.constructor)}</div></div></div></td>
-                <td class="r num pts-cell">${d.points}</td>
-                <td class="r num">${d.wins}</td>
-              </tr>`;
-            })
-            .join("")}
-        </tbody>
-      </table></div>`
-    : `<div class="empty-state-inline">Coche une course ci-dessus pour afficher le classement sans spoiler.</div>`;
-
   container.innerHTML = `
-    ${demoNotice}
-    <section class="panel">
-      <div class="panel-header">
-        <div>
-          <h2 class="panel-title">Qu'as-tu déjà regardé ?</h2>
-          <p class="panel-sub">Tant qu'une séance n'est pas cochée, ses résultats et les actus récentes restent masqués.</p>
-        </div>
-        <button type="button" class="btn btn-secondary btn-sm" id="openChecklistBtn">Tout voir</button>
+    <section class="hero-checkin">
+      <div>
+        <div class="hero-eyebrow">Check-in anti-spoiler</div>
+        <h2 class="hero-title">${heroHeading}</h2>
+        ${heroBadge}
       </div>
-      <div class="checkin-list">${checkInHtml}</div>
+      ${unwatchedRowsHtml}
+      ${primaryCta}
     </section>
+
+    ${utilityBar}
+
+    <div class="section-heading">
+      <h3>Top 3 provisoire${standings.lastWatchedRound ? ` (R${standings.lastWatchedRound.round})` : ""}</h3>
+      <button type="button" class="btn btn-secondary btn-sm" data-goto-tab="standings">Tout voir</button>
+    </div>
+    ${top3Html}
+    ${focusStrip}
 
     ${nextHtml}
-
-    <section class="panel">
-      <div class="panel-header">
-        <div>
-          <h2 class="panel-title">Top 5 championnat (sans spoiler)</h2>
-          <p class="panel-sub">${
-            standings.lastWatchedRound
-              ? `Mis à jour jusqu'à : ${esc(standings.lastWatchedRound.name)}`
-              : "Aucune séance vue pour le moment"
-          }</p>
-        </div>
-        <button type="button" class="btn btn-secondary btn-sm" data-goto-tab="standings">Classement complet</button>
-      </div>
-      ${previewHtml}
-    </section>
 
     <div class="footer-links">
       <a href="./widget.html">Vue Widget Android</a>
@@ -385,7 +467,6 @@ function renderPaddock(container) {
   `;
 
   container.querySelector("#openChecklistBtn")?.addEventListener("click", openChecklistDialog);
-  container.querySelector("#openChecklistBtn2")?.addEventListener("click", openChecklistDialog);
   container.querySelector("#resetDemoBtn")?.addEventListener("click", () => {
     resetWatchedDemo(state.series, state.season, data.rounds);
     showToast("Démo 2026 réinitialisée (3 derniers GP protégés)");
@@ -432,7 +513,7 @@ function startCountdownTick() {
   countdownTimer = setInterval(tick, 1000);
 }
 
-function bindSessionToggleButtons(root) {
+function bindSessionToggleButtons(root, onAfterChange = null) {
   root.querySelectorAll("[data-toggle-round]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const rnd = btn.dataset.toggleRound;
@@ -441,6 +522,7 @@ function bindSessionToggleButtons(root) {
         if (!map[rnd]) map[rnd] = {};
         map[rnd][sess] = !map[rnd][sess];
       });
+      if (onAfterChange) onAfterChange();
     });
   });
   root.querySelectorAll("[data-mark-round-all]").forEach((btn) => {
@@ -452,7 +534,8 @@ function bindSessionToggleButtons(root) {
         map[String(rndNum)] = {};
         for (const k of getRoundSessionKeys(target)) map[String(rndNum)][k] = true;
       });
-      showToast(`Manche ${rndNum} débloquée`);
+      showToast(`Manche R${rndNum} débloquée`);
+      if (onAfterChange) onAfterChange();
     });
   });
 }
@@ -467,187 +550,244 @@ function openChecklistDialog() {
   body.innerHTML = data.rounds
     .map((r) => {
       const full = isRoundFullyWatched(r, watched);
+      const hasAnyRes = getRoundSessionKeys(r).some((k) => r.sessions[k]?.hasResults);
       return `
-        <div class="checkin-item${full ? " is-watched" : ""}">
-          <div class="checkin-top">
+        <div class="checklist-row${full ? " is-watched" : ""}">
+          <div class="unwatched-row-top">
             <div>
-              <div class="round-name"><span class="round-badge">R${r.round}</span> ${esc(r.name)}</div>
-              <div class="round-circuit">${esc(r.dateEnd || r.dateStart)} · ${esc(r.circuit)}</div>
+              <div class="round-label">R${r.round} · ${esc(r.name)} ${renderSprintTag(r)}</div>
+              <div class="round-sub">${esc(r.dateEnd || r.dateStart)} · ${esc(r.circuit)}</div>
             </div>
             ${r.excitement ? renderStars(r.excitement) : ""}
           </div>
           <div class="session-chips">
             ${renderSessionChips(r, watched)}
+            ${hasAnyRes && !full ? `<button type="button" class="btn btn-safe btn-sm" style="margin-left:auto" data-mark-round-all="${r.round}">Tout vu</button>` : ""}
           </div>
         </div>`;
     })
     .join("");
 
-  bindSessionToggleButtons(body);
-  // Re-render dialog body when clicking inside
-  body.querySelectorAll("[data-toggle-round]").forEach((btn) => {
-    btn.addEventListener("click", () => setTimeout(openChecklistDialog, 0));
+  bindSessionToggleButtons(body, () => {
+    if (dlg.open) openChecklistDialog();
   });
 
   if (!dlg.open) dlg.showModal();
+}
+
+function renderLeaderCard(leader, series) {
+  const color = driverTeamColor(series, leader);
+  const teamText = driverTeamLabel(series, leader);
+  return `
+    <div class="leader-card" style="--leader-color:${esc(color)}">
+      <div>
+        <div class="leader-rank num">${pad2(leader.position)}</div>
+        <div class="leader-name">${esc(leader.name)}</div>
+        <div class="leader-team">${esc(teamText)}</div>
+        <div class="leader-pts num">${leader.points}<span>PTS</span></div>
+      </div>
+      <div class="leader-num-graphic" aria-hidden="true">
+        <svg class="leader-crest-bg" viewBox="0 0 120 96" fill="none">
+          <path d="M22 10 L56 48 L22 86" stroke="${esc(color)}" stroke-width="2" opacity="0.55"/>
+          <path d="M44 6 L82 48 L44 90" stroke="${esc(color)}" stroke-width="2.5" opacity="0.35"/>
+          <path d="M68 12 L100 48 L68 84" stroke="${esc(color)}" stroke-width="1.5" opacity="0.25"/>
+        </svg>
+        <div class="leader-big-num num"><span class="hash">#</span>${esc(leader.number || leader.code)}</div>
+      </div>
+    </div>`;
 }
 
 function renderStandings(container) {
   const data = currentDataset();
   const watched = currentWatched();
   const standings = computeStandings(state.series, data.rounds, watched);
+  const progress = countWatchedProgress(data.rounds, watched);
+  const hasAnySprint = data.rounds.some((r) => roundHasSprint(r));
 
   const subTabs = `
     <div class="sub-tabs" role="tablist">
       <button type="button" class="sub-tab${state.standingsSub === "drivers" ? " active" : ""}" data-st-sub="drivers">Pilotes</button>
       <button type="button" class="sub-tab${state.standingsSub === "constructors" ? " active" : ""}" data-st-sub="constructors">${state.series === "f1" ? "Écuries" : "Constructeurs"}</button>
-      <button type="button" class="sub-tab${state.standingsSub === "rounds" ? " active" : ""}" data-st-sub="rounds">Résultats GP</button>
+      <button type="button" class="sub-tab${state.standingsSub === "rounds" ? " active" : ""}" data-st-sub="rounds">GP</button>
     </div>
   `;
 
+  const statusLine = standings.lastWatchedRound
+    ? `<div class="inline-status${progress.unwatchedAvailableRounds > 0 ? " is-shielded" : ""}"><span class="dot"></span> Arrêté à R${standings.lastWatchedRound.round} · ${progress.unwatchedAvailableRounds > 0 ? `${progress.unwatchedAvailableRounds} GP protégé${progress.unwatchedAvailableRounds > 1 ? "s" : ""}` : "0 spoiler"}</div>`
+    : `<div class="inline-status is-shielded"><span class="dot"></span> En attente de la première séance vue</div>`;
+
   let bodyHtml = "";
   if (state.standingsSub === "drivers") {
-    bodyHtml = standings.drivers.length
-      ? `<section class="panel panel-tight">
-          <div class="table-wrap"><table class="data-table">
-            <thead>
-              <tr><th>Pos</th><th>Pilote</th><th class="r">Pts</th><th class="r">V</th><th class="r">Pod</th><th class="r">PP</th><th class="r">Écart</th></tr>
-            </thead>
-            <tbody>
-              ${standings.drivers
-                .map((d) => {
-                  const isLec = state.series === "f1" && d.name.toLowerCase().includes("leclerc");
-                  return `<tr class="${isLec ? "is-leclerc" : ""}">
-                    <td class="num"><span class="pos-num">${d.position}</span>${formatDelta(d.deltaPos)}</td>
-                    <td>
-                      <div class="driver-cell">
-                        <span class="team-dot" style="background:${esc(d.teamColor)}"></span>
-                        <div>
-                          <div class="driver-name">${esc(d.name)}${isLec ? `<span class="lec-tag">#16</span>` : ""}</div>
-                          <div class="driver-team">${esc(d.constructor)}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td class="r num pts-cell">${d.points}</td>
-                    <td class="r num">${d.wins}</td>
-                    <td class="r num">${d.podiums}</td>
-                    <td class="r num">${d.poles}</td>
-                    <td class="r num">${d.gapToLeader === 0 ? "—" : d.gapToLeader}</td>
-                  </tr>`;
-                })
-                .join("")}
-            </tbody>
-          </table></div>
-        </section>`
-      : `<div class="empty-state-inline">Aucune course cochée comme vue. Coche des séances dans l'onglet Paddock pour calculer le classement.</div>`;
+    if (!standings.drivers.length) {
+      bodyHtml = `<div class="empty-state-inline">Aucune course cochée comme vue. Coche des séances dans l'Accueil pour calculer le classement.</div>`;
+    } else {
+      const [leader, ...rest] = standings.drivers;
+      const rowsHtml = rest
+        .map((d) => {
+          const isLec = state.series === "f1" && d.name.toLowerCase().includes("leclerc");
+          const teamColor = driverTeamColor(state.series, d);
+          const teamLabel = driverTeamLabel(state.series, d);
+          const sprintTxt = d.sprints > 0 ? ` · ${d.sprints}S` : "";
+          return `<div class="standing-row${isLec ? " is-leclerc" : ""}">
+            <div class="standing-pos num"><span>${pad2(d.position)}</span>${formatDelta(d.deltaPos)}</div>
+            ${renderNumBadge(d.number, teamColor, "md")}
+            <div class="standing-info">
+              <div class="standing-name"><span class="name-txt">${esc(d.name)}</span>${isLec ? `<span class="lec-tag">#16</span>` : ""}</div>
+              <div class="standing-team">${esc(teamLabel)}</div>
+            </div>
+            <div class="standing-right">
+              <div class="standing-pts num">${d.points}<span>PTS</span></div>
+              <div class="standing-micro num">${d.wins}V · ${d.podiums}P${sprintTxt}</div>
+            </div>
+          </div>`;
+        })
+        .join("");
+
+      const frStrip = state.series === "motogp" ? renderFrenchStrip(standings.drivers, state.series) : "";
+      bodyHtml = `
+        ${renderLeaderCard(leader, state.series)}
+        <div class="standings-list">${rowsHtml}</div>
+        ${frStrip}
+      `;
+    }
   } else if (state.standingsSub === "constructors") {
     const ruleNote =
       state.series === "motogp"
-        ? `<p class="panel-sub" style="margin-bottom:8px">Règle MotoGP : seul le meilleur pilote de chaque constructeur marque par séance (Sprint et Course).</p>`
-        : `<p class="panel-sub" style="margin-bottom:8px">Règle F1 : cumul des points des deux pilotes de chaque écurie.</p>`;
+        ? `<p class="card-sub" style="margin:-4px 0 4px">Règle MotoGP : seul le meilleur pilote de chaque constructeur marque par séance (Sprint et Course). Les équipes satellites apparaissent dans le classement Pilotes.</p>`
+        : `<p class="card-sub" style="margin:-4px 0 4px">Règle F1 : cumul des points des deux pilotes de chaque écurie${hasAnySprint ? " (Course + Sprint)" : ""}.</p>`;
     bodyHtml = standings.constructors.length
-      ? `<section class="panel panel-tight">
-          ${ruleNote}
-          <div class="table-wrap"><table class="data-table">
-            <thead>
-              <tr><th>Pos</th><th>${state.series === "f1" ? "Écurie" : "Constructeur"}</th><th class="r">Pts</th><th class="r">V</th><th class="r">Pod</th><th class="r">PP</th><th class="r">Écart</th></tr>
-            </thead>
-            <tbody>
-              ${standings.constructors
-                .map(
-                  (c) => `<tr>
-                    <td class="num"><span class="pos-num">${c.position}</span>${formatDelta(c.deltaPos)}</td>
-                    <td><div class="driver-cell"><span class="team-dot" style="background:${esc(c.teamColor)}"></span><span class="driver-name">${esc(c.constructor)}</span></div></td>
-                    <td class="r num pts-cell">${c.points}</td>
-                    <td class="r num">${c.wins}</td>
-                    <td class="r num">${c.podiums}</td>
-                    <td class="r num">${c.poles}</td>
-                    <td class="r num">${c.gapToLeader === 0 ? "—" : c.gapToLeader}</td>
-                  </tr>`
-                )
-                .join("")}
-            </tbody>
-          </table></div>
-        </section>`
+      ? `${ruleNote}
+        <div class="standings-list">
+          ${standings.constructors
+            .map((c) => {
+              const parentColor = c.constructorColor || c.teamColor;
+              const sprTxt = c.sprints > 0 ? ` · ${c.sprints}S` : "";
+              return `<div class="standing-row ctor-row">
+                <div class="standing-pos num"><span>${pad2(c.position)}</span>${formatDelta(c.deltaPos)}</div>
+                <span class="ctor-swatch" style="background:${esc(parentColor)}"></span>
+                <div class="standing-info">
+                  <div class="standing-name"><span class="name-txt">${esc(c.constructor)}</span></div>
+                  <div class="standing-team num">${c.wins} victoire${c.wins > 1 ? "s" : ""} · ${c.podiums} podium${c.podiums > 1 ? "s" : ""} · ${c.poles} pole${c.poles > 1 ? "s" : ""}</div>
+                </div>
+                <div class="standing-right">
+                  <div class="standing-pts num">${c.points}<span>PTS</span></div>
+                  <div class="standing-micro num">${c.gapToLeader === 0 ? "Leader" : c.gapToLeader}${sprTxt}</div>
+                </div>
+              </div>`;
+            })
+            .join("")}
+        </div>`
       : `<div class="empty-state-inline">Aucun constructeur classé pour les séances vues.</div>`;
   } else {
     const ordered = [...data.rounds].sort((a, b) => b.round - a.round);
     bodyHtml = ordered
       .map((r) => {
+        const hasSprint = roundHasSprint(r);
         const hasAnyRes = getRoundSessionKeys(r).some((k) => r.sessions[k]?.hasResults);
         if (!hasAnyRes) {
-          return `<div class="round-result-card">
-            <div class="checkin-top">
+          return `<div class="round-card">
+            <div class="round-card-head">
               <div>
-                <div class="round-name"><span class="round-badge">R${r.round}</span> ${esc(r.name)}</div>
-                <div class="round-circuit">${esc(r.dateEnd || r.dateStart)} · ${esc(r.circuit)}</div>
+                <div class="round-label">R${r.round} · ${esc(r.name)} ${renderSprintTag(r)}</div>
+                <div class="round-sub">${esc(r.dateEnd || r.dateStart)} · ${esc(r.circuit)}</div>
               </div>
               <span class="neutral-tag">À venir</span>
             </div>
           </div>`;
         }
-        const rWatched = isSessionWatched(watched, r.round, "race");
+
         const qWatched = isSessionWatched(watched, r.round, "qualif");
-        const sWatched = isSessionWatched(watched, r.round, "sprint");
+        const sWatched = hasSprint && isSessionWatched(watched, r.round, "sprint");
+        const rWatched = isSessionWatched(watched, r.round, "race");
+        const anyWatched = qWatched || sWatched || rWatched;
 
-        if (!rWatched && !qWatched && !sWatched) {
-          const tags = (r.excitement?.tags || []).map((t) => `<span class="neutral-tag">${esc(t)}</span>`).join("");
-          return `<div class="shield-card">
-            <div class="checkin-top">
-              <div class="shield-card-top">${SVG.lock} R${r.round} · ${esc(r.name)}</div>
-              ${r.excitement ? renderStars(r.excitement) : ""}
-            </div>
-            <p>${r.excitement ? `${esc(r.excitement.label)} · ` : ""}Résultats masqués tant que tu n'as pas vu ce Grand Prix.</p>
-            ${tags ? `<div class="tags-row">${tags}</div>` : ""}
-            <div class="shield-actions">
-              <button type="button" class="btn btn-safe btn-sm" data-mark-round-all="${r.round}">J'ai vu — débloquer</button>
-            </div>
-          </div>`;
-        }
-
-        const raceRows = rWatched ? r.sessions.race?.results || [] : [];
         const qualPole = qWatched ? r.sessions.qualif?.results?.find((x) => x.position === 1) : null;
-        const sprP1 = sWatched ? r.sessions.sprint?.results?.find((x) => x.position === 1) : null;
-        const isExpanded = state.expandedRound === r.round;
+        const sprRows = hasSprint && sWatched ? r.sessions.sprint?.results || [] : [];
+        const sprHasRes = hasSprint && Boolean(r.sessions.sprint?.hasResults);
+        const raceRows = rWatched ? r.sessions.race?.results || [] : [];
+        const raceHasRes = Boolean(r.sessions.race?.hasResults);
+        const isRaceExpanded = state.expandedRound === r.round;
+        const isSprintExpanded = state.expandedSprintRound === r.round;
 
-        return `<div class="round-result-card">
-          <div class="checkin-top">
-            <div>
-              <div class="round-name"><span class="round-badge">R${r.round}</span> ${esc(r.name)}</div>
-              <div class="round-circuit">${esc(r.circuit)}${qualPole ? ` · Pole : ${esc(qualPole.code)}` : ""}${sprP1 ? ` · Sprint : ${esc(sprP1.code)}` : ""}</div>
-            </div>
-            ${r.excitement ? renderStars(r.excitement) : ""}
-          </div>
-          ${
-            rWatched && raceRows.length
-              ? `<div class="podium-grid">
-                  ${raceRows
-                    .slice(0, 3)
-                    .map(
-                      (p) => `<div class="podium-slot">
-                        <span class="podium-pos">P${p.position}</span>
-                        <span class="podium-name"><span class="team-dot" style="background:${esc(p.teamColor)};margin-right:4px"></span>${esc(p.name)}</span>
-                        <span class="podium-gap num">${esc(p.gap || "")}</span>
-                      </div>`
-                    )
-                    .join("")}
+        const podiumGrid = (rows, showGap = true) => `
+          <div class="podium-grid">
+            ${rows
+              .slice(0, 3)
+              .map(
+                (p) => `<div class="podium-slot">
+                  <div class="podium-slot-top">
+                    <span class="podium-pos">P${p.position}</span>
+                    ${renderNumBadge(p.number, driverTeamColor(state.series, p), "sm")}
+                  </div>
+                  <div class="podium-name">${esc(shortDriverName(p.name))}</div>
+                  <div class="podium-gap num">${showGap ? esc(p.gap || `${p.points} pts`) : `${p.points} pts`}</div>
+                </div>`
+              )
+              .join("")}
+          </div>`;
+
+        const poleBlock = qualPole
+          ? `<div class="round-sub" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <span>Pole :</span>
+              ${renderNumBadge(qualPole.number, driverTeamColor(state.series, qualPole), "sm")}
+              <strong style="color:var(--text-primary)">${esc(shortDriverName(qualPole.name))}</strong>
+              <span class="num">${esc(qualPole.bestTime || "")}</span>
+            </div>`
+          : "";
+
+        const sprintBlock = hasSprint
+          ? sWatched && sprRows.length
+            ? `<div>
+                <div class="sub-block-label">
+                  <span>Podium Sprint</span>
+                  <button type="button" class="btn btn-secondary btn-sm" data-expand-sprint="${r.round}">${isSprintExpanded ? "Masquer" : "Top 8 Sprint"}</button>
                 </div>
-                <div>
-                  <button type="button" class="btn btn-secondary btn-sm" data-expand-round="${r.round}">
-                    ${isExpanded ? "Masquer le Top 10" : "Voir le Top 10"}
-                  </button>
-                </div>
+                ${podiumGrid(sprRows, false)}
                 ${
-                  isExpanded
-                    ? `<div class="table-wrap"><table class="data-table">
+                  isSprintExpanded
+                    ? `<div class="table-wrap" style="margin-top:8px"><table class="data-table">
+                        <thead><tr><th>Pos</th><th>Pilote</th><th class="r">Pts</th><th class="r">Écart</th></tr></thead>
+                        <tbody>
+                          ${sprRows
+                            .slice(0, 8)
+                            .map(
+                              (row) => `<tr>
+                                <td class="num"><strong>${row.position ?? "NC"}</strong></td>
+                                <td><div class="driver-cell">${renderNumBadge(row.number, driverTeamColor(state.series, row), "sm")}<div><div class="driver-name">${esc(row.name)}</div><div class="driver-team">${esc(driverTeamLabel(state.series, row))}</div></div></div></td>
+                                <td class="r num pts-cell">${row.points}</td>
+                                <td class="r num">${esc(row.dnf ? "Abandon" : row.gap || "")}</td>
+                              </tr>`
+                            )
+                            .join("")}
+                        </tbody>
+                      </table></div>`
+                    : ""
+                }
+              </div>`
+            : sprHasRes
+              ? `<div class="shield-inline-msg">${SVG.lock} Sprint masquée — <button type="button" class="btn btn-safe btn-sm" data-toggle-round="${r.round}" data-toggle-session="sprint">Débloquer la Sprint</button></div>`
+              : ""
+          : "";
+
+        const raceBlock =
+          rWatched && raceRows.length
+            ? `<div>
+                <div class="sub-block-label">
+                  <span>Podium Course</span>
+                  <button type="button" class="btn btn-secondary btn-sm" data-expand-round="${r.round}">${isRaceExpanded ? "Masquer" : "Top 10 Course"}</button>
+                </div>
+                ${podiumGrid(raceRows, true)}
+                ${
+                  isRaceExpanded
+                    ? `<div class="table-wrap" style="margin-top:8px"><table class="data-table">
                         <thead><tr><th>Pos</th><th>Pilote</th><th class="r">Grille</th><th class="r">Pts</th><th class="r">Écart</th></tr></thead>
                         <tbody>
                           ${raceRows
                             .slice(0, 10)
                             .map(
                               (row) => `<tr>
-                                <td class="num pos-num">${row.position ?? "NC"}</td>
-                                <td><span class="team-dot" style="background:${esc(row.teamColor)};margin-right:5px"></span>${esc(row.name)}</td>
+                                <td class="num"><strong>${row.position ?? "NC"}</strong></td>
+                                <td><div class="driver-cell">${renderNumBadge(row.number, driverTeamColor(state.series, row), "sm")}<div><div class="driver-name">${esc(row.name)}</div><div class="driver-team">${esc(driverTeamLabel(state.series, row))}</div></div></div></td>
                                 <td class="r num">${row.grid || "—"}</td>
                                 <td class="r num pts-cell">${row.points}</td>
                                 <td class="r num">${esc(row.dnf ? "Abandon" : row.gap || "")}</td>
@@ -657,20 +797,40 @@ function renderStandings(container) {
                         </tbody>
                       </table></div>`
                     : ""
-                }`
-              : `<div class="shield-actions"><button type="button" class="btn btn-safe btn-sm" data-toggle-round="${r.round}" data-toggle-session="race">Débloquer la course</button></div>`
-          }
+                }
+              </div>`
+            : raceHasRes
+              ? `<div class="shield-inline-msg">${SVG.lock} Course masquée — <button type="button" class="btn btn-safe btn-sm" data-toggle-round="${r.round}" data-toggle-session="race">Débloquer la Course</button></div>`
+              : "";
+
+        return `<div class="round-card${!anyWatched ? " is-shielded" : ""}">
+          <div class="round-card-head">
+            <div>
+              <div class="round-label">R${r.round} · ${esc(r.name)} ${renderSprintTag(r)}</div>
+              <div class="round-sub">${esc(r.circuit)}</div>
+            </div>
+            ${r.excitement ? renderStars(r.excitement) : ""}
+          </div>
+          ${!anyWatched && r.excitement ? `<div class="round-sub">${esc(r.excitement.label)} · Résultats protégés.</div>` : ""}
+          <div class="session-chips">
+            ${renderSessionChips(r, watched)}
+            ${!isRoundFullyWatched(r, watched) ? `<button type="button" class="btn btn-safe btn-sm" style="margin-left:auto" data-mark-round-all="${r.round}">Tout vu</button>` : ""}
+          </div>
+          ${poleBlock}
+          ${sprintBlock}
+          ${raceBlock}
         </div>`;
       })
       .join("");
   }
 
   container.innerHTML = `
-    <div class="section-heading">
-      <h2>Classements ${state.series === "f1" ? "F1" : "MotoGP"} ${state.season}</h2>
-      <span class="section-meta num">${standings.watchedRoundsCount}/${data.rounds.length} GP vus</span>
+    <div class="page-head">
+      <h2 class="page-title">Classements</h2>
+      <span class="page-meta num">${standings.watchedRoundsCount}/${data.rounds.length} GP vus</span>
     </div>
     ${subTabs}
+    ${statusLine}
     ${bodyHtml}
   `;
 
@@ -687,6 +847,13 @@ function renderStandings(container) {
       render();
     });
   });
+  container.querySelectorAll("[data-expand-sprint]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const r = Number(btn.dataset.expandSprint);
+      state.expandedSprintRound = state.expandedSprintRound === r ? null : r;
+      render();
+    });
+  });
   bindSessionToggleButtons(container);
 }
 
@@ -695,83 +862,69 @@ function renderStats(container) {
   const watched = currentWatched();
   const stats = computeStats(state.series, data.rounds, watched);
 
-  const banner = `<div class="notice-bar">
-    <div><strong>Stats anti-spoiler</strong> — Calculées uniquement sur <strong>${stats.watchedRoundsCount}/${stats.totalRounds} GP vus</strong>${stats.lastRoundName ? ` (jusqu'à ${esc(stats.lastRoundName)})` : ""}.</div>
-  </div>`;
-
-  const kpis = `
-    <div class="kpi-strip">
-      <div class="kpi-cell"><div class="kpi-val num">${stats.kpis.totalRacesWatched}</div><div class="kpi-lbl">Courses vues</div></div>
-      <div class="kpi-cell"><div class="kpi-val num">${stats.kpis.distinctWinners}</div><div class="kpi-lbl">Vainqueurs distincts</div></div>
-      <div class="kpi-cell"><div class="kpi-val num">${stats.kpis.distinctPoleSitters}</div><div class="kpi-lbl">Polemen distincts</div></div>
-      <div class="kpi-cell"><div class="kpi-val num">${state.series === "motogp" ? stats.kpis.totalSprintsWatched : stats.kpis.totalDnfs}</div><div class="kpi-lbl">${state.series === "motogp" ? "Sprints vus" : "Abandons cumulés"}</div></div>
-    </div>
-  `;
-
-  const lecCard = stats.leclercSpotlight
-    ? `<section class="panel" style="border-color: rgba(232, 0, 45, 0.35);">
-        <div class="panel-header" style="margin-bottom:0">
-          <div>
-            <h3 class="panel-title">Charles Leclerc <span class="lec-tag">#16</span></h3>
-            <p class="panel-sub">Scuderia Ferrari · Clin d'œil suivi sur les GP vus</p>
+  const leftHighlight =
+    state.series === "f1" && stats.leclercSpotlight
+      ? `<div class="spotlight-velvet">
+          <span class="spotlight-watermark num" aria-hidden="true">16</span>
+          <div class="spotlight-eyebrow">#16 Leclerc · P${stats.leclercSpotlight.position}</div>
+          <div class="spotlight-stats-grid">
+            <div class="sp-stat"><div class="val num">${stats.leclercSpotlight.wins}</div><div class="lbl">Victoire${stats.leclercSpotlight.wins > 1 ? "s" : ""}</div></div>
+            <div class="sp-stat"><div class="val num">${stats.leclercSpotlight.podiums}</div><div class="lbl">Podium${stats.leclercSpotlight.podiums > 1 ? "s" : ""}</div></div>
+            <div class="sp-stat"><div class="val num">${stats.leclercSpotlight.fastestLaps}</div><div class="lbl">MT</div></div>
+            <div class="sp-stat"><div class="val num">${stats.leclercSpotlight.avgFinish ? `P${stats.leclercSpotlight.avgFinish}` : "—"}</div><div class="lbl">Moyenne</div></div>
           </div>
-          <span class="neutral-tag num">P${stats.leclercSpotlight.position}</span>
-        </div>
-        <div class="spotlight-grid">
-          <div class="spotlight-stat"><div class="val num">${stats.leclercSpotlight.points}</div><div class="lbl">Point${stats.leclercSpotlight.points > 1 ? "s" : ""}</div></div>
-          <div class="spotlight-stat"><div class="val num">${stats.leclercSpotlight.wins}</div><div class="lbl">Victoire${stats.leclercSpotlight.wins > 1 ? "s" : ""}</div></div>
-          <div class="spotlight-stat"><div class="val num">${stats.leclercSpotlight.podiums}</div><div class="lbl">Podium${stats.leclercSpotlight.podiums > 1 ? "s" : ""}</div></div>
-          <div class="spotlight-stat"><div class="val num">${stats.leclercSpotlight.poles}</div><div class="lbl">Pole${stats.leclercSpotlight.poles > 1 ? "s" : ""}</div></div>
-          <div class="spotlight-stat"><div class="val num">${stats.leclercSpotlight.fastestLaps}</div><div class="lbl">Meilleur${stats.leclercSpotlight.fastestLaps > 1 ? "s" : ""} tour${stats.leclercSpotlight.fastestLaps > 1 ? "s" : ""}</div></div>
-          <div class="spotlight-stat"><div class="val num">${stats.leclercSpotlight.avgFinish ?? "—"}</div><div class="lbl">Moy. arrivée</div></div>
-        </div>
-      </section>`
-    : "";
-
-  const frenchCard = stats.frenchFocus.length
-    ? `<section class="panel">
-        <div class="panel-header" style="margin-bottom:8px">
-          <div>
-            <h3 class="panel-title">Focus pilotes français</h3>
-            <p class="panel-sub">Bilan cumulé sur les séances vues</p>
-          </div>
-        </div>
-        <div class="table-wrap"><table class="data-table">
-          <thead><tr><th>Pos</th><th>Pilote</th><th class="r">Pts</th><th class="r">V</th><th class="r">Pod</th><th class="r">Moy.</th></tr></thead>
-          <tbody>
+        </div>`
+      : stats.frenchFocus.length
+        ? `<div class="french-stats-card">
+            <div class="card-title">Pilotes français</div>
             ${stats.frenchFocus
               .map(
-                (f) => `<tr>
-                  <td class="num pos-num">P${f.position}</td>
-                  <td><span class="team-dot" style="background:${esc(f.teamColor)};margin-right:6px"></span><strong>${esc(f.name)}</strong><div class="driver-team">${esc(f.constructor)}</div></td>
-                  <td class="r num pts-cell">${f.points}</td>
-                  <td class="r num">${f.wins}</td>
-                  <td class="r num">${f.podiums}</td>
-                  <td class="r num">${f.avgFinish ?? "—"}</td>
-                </tr>`
+                (f) => `<div class="french-rider-item">
+                  ${renderNumBadge(f.number, driverTeamColor(state.series, f), "sm")}
+                  <div style="min-width:0;flex:1">
+                    <div class="driver-name" style="font-size:0.84rem">${esc(f.name)}</div>
+                    <div class="driver-team">${esc(driverTeamLabel(state.series, f))}</div>
+                  </div>
+                  <div class="num" style="text-align:right">
+                    <strong>${f.points}</strong>
+                    <div class="driver-team">P${f.position}</div>
+                  </div>
+                </div>`
               )
               .join("")}
-          </tbody>
-        </table></div>
-      </section>`
-    : "";
+          </div>`
+        : `<div class="bilan-card">
+            <div class="card-title">Progression</div>
+            <div class="bilan-row"><span class="bilan-val num">${stats.watchedRoundsCount}</span><span class="bilan-lbl">/ ${stats.totalRounds} GP vus</span></div>
+          </div>`;
+
+  const bilanRows = [
+    `<div class="bilan-row"><span class="bilan-val num">${stats.kpis.distinctWinners}</span><span class="bilan-lbl">Vainqueurs</span></div>`,
+    `<div class="bilan-row"><span class="bilan-val num">${stats.kpis.distinctPoleSitters}</span><span class="bilan-lbl">Polemen</span></div>`,
+    stats.hasAnySprint
+      ? `<div class="bilan-row"><span class="bilan-val num">${stats.kpis.totalSprintsWatched}</span><span class="bilan-lbl">Sprints vus</span></div>`
+      : "",
+    `<div class="bilan-row"><span class="bilan-val num">${stats.kpis.totalDnfs}</span><span class="bilan-lbl">Abandons</span></div>`,
+  ]
+    .filter(Boolean)
+    .join("");
 
   const f1Extras =
     state.series === "f1" && stats.teammateDuels.length
-      ? `<section class="panel">
-          <div class="panel-header">
+      ? `<section class="card">
+          <div class="card-head" style="margin-bottom:6px">
             <div>
-              <h3 class="panel-title">Duels entre coéquipiers</h3>
-              <p class="panel-sub">Confrontations directes sur les séances vues</p>
+              <h3 class="card-title">Duels coéquipiers</h3>
+              <p class="card-sub">Confrontations directes sur les séances vues</p>
             </div>
           </div>
           <div class="duel-list">${renderDuelBars(stats.teammateDuels)}</div>
         </section>
-        <section class="panel">
-          <div class="panel-header">
+        <section class="card card-tight">
+          <div class="card-head" style="padding:4px 4px 0">
             <div>
-              <h3 class="panel-title">Plus belles remontées</h3>
-              <p class="panel-sub">Places gagnées entre la grille et l'arrivée</p>
+              <h3 class="card-title">Plus belles remontées</h3>
+              <p class="card-sub">Places gagnées entre la grille et l'arrivée</p>
             </div>
           </div>
           <div class="table-wrap"><table class="data-table">
@@ -780,10 +933,10 @@ function renderStats(container) {
               ${stats.biggestOvertakes
                 .map(
                   (o) => `<tr>
-                    <td><span class="team-dot" style="background:${esc(o.teamColor)};margin-right:5px"></span><strong>${esc(o.name)}</strong></td>
+                    <td><div class="driver-cell">${renderNumBadge(o.number, driverTeamColor(state.series, o), "sm")}<strong>${esc(shortDriverName(o.name))}</strong></div></td>
                     <td>R${o.round} · ${esc(o.roundName.replace(/^GP (d'|de |du |des )/, ""))}</td>
                     <td class="c num">P${o.grid} → P${o.finish}</td>
-                    <td class="r num" style="color:var(--safe);font-weight:700">+${o.gained}</td>
+                    <td class="r num" style="color:var(--safe);font-weight:800">+${o.gained}</td>
                   </tr>`
                 )
                 .join("")}
@@ -798,38 +951,41 @@ function renderStats(container) {
     return (b[sortCol] ?? 0) - (a[sortCol] ?? 0) || b.points - a.points;
   });
 
+  const sortBtn = (col, lbl) =>
+    `<button type="button" class="btn-ghost${sortCol === col ? " is-sorted" : ""}" data-sort="${col}">${lbl}</button>`;
+
   const fullTable = sortedDrivers.length
-    ? `<section class="panel panel-tight">
-        <div class="panel-header" style="padding:4px 4px 0">
+    ? `<section class="card card-tight">
+        <div class="card-head" style="padding:4px 4px 0">
           <div>
-            <h3 class="panel-title">Tableau détaillé</h3>
-            <p class="panel-sub">Touche un en-tête pour trier</p>
+            <h3 class="card-title">Tableau détaillé</h3>
+            <p class="card-sub">Touche un en-tête pour trier</p>
           </div>
         </div>
         <div class="table-wrap"><table class="data-table">
           <thead>
             <tr>
               <th>Pilote</th>
-              <th class="r"><button type="button" class="btn-ghost btn-sm" data-sort="points">Pts</button></th>
-              <th class="r"><button type="button" class="btn-ghost btn-sm" data-sort="wins">V</button></th>
-              <th class="r"><button type="button" class="btn-ghost btn-sm" data-sort="podiums">Pod</button></th>
-              <th class="r"><button type="button" class="btn-ghost btn-sm" data-sort="poles">PP</button></th>
-              <th class="r"><button type="button" class="btn-ghost btn-sm" data-sort="sprints">Spr</button></th>
-              <th class="r"><button type="button" class="btn-ghost btn-sm" data-sort="fastestLaps">MT</button></th>
-              <th class="r"><button type="button" class="btn-ghost btn-sm" data-sort="dnfs">Abd</button></th>
-              <th class="r"><button type="button" class="btn-ghost btn-sm" data-sort="avgFinish">Moy</button></th>
+              <th class="r">${sortBtn("points", "Pts")}</th>
+              <th class="r">${sortBtn("wins", "V")}</th>
+              <th class="r">${sortBtn("podiums", "Pod")}</th>
+              <th class="r">${sortBtn("poles", "PP")}</th>
+              ${stats.hasAnySprint ? `<th class="r">${sortBtn("sprints", "Spr")}</th>` : ""}
+              <th class="r">${sortBtn("fastestLaps", "MT")}</th>
+              <th class="r">${sortBtn("dnfs", "Abd")}</th>
+              <th class="r">${sortBtn("avgFinish", "Moy")}</th>
             </tr>
           </thead>
           <tbody>
             ${sortedDrivers
               .map(
                 (d) => `<tr class="${state.series === "f1" && d.name.toLowerCase().includes("leclerc") ? "is-leclerc" : ""}">
-                  <td><div class="driver-cell"><span class="team-dot" style="background:${esc(d.teamColor)}"></span><span class="driver-name">${esc(d.name)}</span></div></td>
+                  <td><div class="driver-cell">${renderNumBadge(d.number, driverTeamColor(state.series, d), "sm")}<div><div class="driver-name">${esc(d.name)}</div><div class="driver-team">${esc(driverTeamLabel(state.series, d))}</div></div></div></td>
                   <td class="r num pts-cell">${d.points}</td>
                   <td class="r num">${d.wins}</td>
                   <td class="r num">${d.podiums}</td>
                   <td class="r num">${d.poles}</td>
-                  <td class="r num">${d.sprints}</td>
+                  ${stats.hasAnySprint ? `<td class="r num">${d.sprints}</td>` : ""}
                   <td class="r num">${d.fastestLaps}</td>
                   <td class="r num">${d.dnfs}</td>
                   <td class="r num">${d.avgFinish ?? "—"}</td>
@@ -842,19 +998,30 @@ function renderStats(container) {
     : "";
 
   container.innerHTML = `
-    ${banner}
-    ${kpis}
-    <section class="panel">
-      <div class="panel-header">
+    <div class="page-head">
+      <h2 class="page-title">Statistiques</h2>
+      <span class="page-meta num">${stats.watchedRoundsCount}/${stats.totalRounds} GP vus</span>
+    </div>
+    <p class="card-sub" style="margin:-10px 0 2px">Calculées uniquement sur les séances cochées${stats.lastRoundName ? ` (jusqu'à ${esc(stats.lastRoundName)})` : ""} · Anti-spoiler</p>
+
+    <section class="card">
+      <div class="card-head">
         <div>
-          <h3 class="panel-title">Évolution des points</h3>
-          <p class="panel-sub">Touche un pilote en légende pour l'isoler · Glisse sur le graphique pour les détails</p>
+          <h3 class="card-title">Évolution des points</h3>
+          <p class="card-sub">Touche une légende pour isoler · Glisse sur la courbe pour les détails</p>
         </div>
       </div>
       <div id="progressionChartBox"></div>
     </section>
-    ${lecCard}
-    ${frenchCard}
+
+    <div class="stats-highlight-grid">
+      ${leftHighlight}
+      <div class="bilan-card">
+        <div class="card-title">Bilan${stats.watchedRoundsCount ? ` R1–R${stats.watchedRoundsCount}` : ""}</div>
+        ${bilanRows}
+      </div>
+    </div>
+
     ${f1Extras}
     ${fullTable}
   `;
@@ -874,50 +1041,95 @@ function renderNews(container) {
   const rawItems = state.news[state.series] || [];
   const filtered = filterNewsAntiSpoiler(rawItems, state.series, data.rounds, watched);
 
-  const banner = filtered.cutoffInfo.cutoffUtc
-    ? `<div class="notice-bar">
-        <div><strong>Bouclier actif</strong> — ${filtered.lockedCount} article${filtered.lockedCount > 1 ? "s" : ""} masqué${filtered.lockedCount > 1 ? "s" : ""} (publié${filtered.lockedCount > 1 ? "s" : ""} après <strong>${esc(filtered.cutoffInfo.blockingRoundName)} · ${esc(filtered.cutoffInfo.blockingSessionLabel)}</strong>).</div>
-      </div>`
-    : `<div class="notice-bar">
-        <div><strong>Bouclier levé</strong> — Toutes les séances disponibles sont vues, toutes les actus sont visibles.</div>
-      </div>`;
+  const sources = ["all", ...new Set(rawItems.map((x) => x.source).filter(Boolean))];
+  if (!sources.includes(state.newsSource)) state.newsSource = "all";
 
-  const listHtml = filtered.items.length
-    ? filtered.items
-        .map((item) => {
-          const revealed = !item.locked || state.revealedNewsIds.has(item.id);
-          if (!revealed) {
-            return `<article class="shield-card">
-              <div class="shield-card-top">${SVG.lock} Article masqué (risque de spoiler)</div>
-              <p>${esc(item.source)} · ${esc(formatRelativeFr(item.publishedUtc))} — ${esc(item.lockReason)}</p>
-              <div class="shield-actions">
-                <button type="button" class="btn btn-secondary btn-sm" data-reveal-news="${esc(item.id)}">${SVG.eye} Révéler quand même</button>
-              </div>
-            </article>`;
+  const maskedItems = filtered.items.filter((i) => i.locked && !state.revealedNewsIds.has(i.id));
+  const visibleItems = filtered.items.filter(
+    (i) => (!i.locked || state.revealedNewsIds.has(i.id)) && (state.newsSource === "all" || i.source === state.newsSource)
+  );
+
+  // A3 Option 6.2 — Compact folded anti-spoiler banner (zero photo thumbnails)
+  const foldBar =
+    maskedItems.length > 0
+      ? `<div class="spoiler-fold-wrap">
+          <button type="button" class="spoiler-fold-bar" id="toggleNewsFoldBtn" aria-expanded="${state.newsFoldOpen}">
+            <span class="spoiler-fold-left">${SVG.lock} <span>${maskedItems.length} article${maskedItems.length > 1 ? "s" : ""} masqué${maskedItems.length > 1 ? "s" : ""} · ${esc(filtered.cutoffInfo.blockingRoundName)} (${esc(filtered.cutoffInfo.blockingSessionLabel)}) non vu</span></span>
+            <span class="spoiler-fold-action">${state.newsFoldOpen ? "Masquer ▴" : "Afficher ▾"}</span>
+          </button>
+          ${
+            state.newsFoldOpen
+              ? `<div class="spoiler-fold-drawer">
+                  ${maskedItems
+                    .map(
+                      (item) => `<div class="masked-item">
+                        <div class="masked-item-meta">
+                          <span class="masked-item-title">${SVG.lock} Article protégé</span>
+                          <span>${esc(item.source)} · ${esc(formatRelativeFr(item.publishedUtc))}</span>
+                        </div>
+                        <button type="button" class="btn btn-secondary btn-sm" data-reveal-news="${esc(item.id)}">${SVG.eye} Révéler</button>
+                      </div>`
+                    )
+                    .join("")}
+                </div>`
+              : ""
           }
-          return `<article class="news-card">
-            <div class="news-meta">
-              <span>${esc(item.source)}</span>
-              <span>${esc(formatRelativeFr(item.publishedUtc))}</span>
-            </div>
-            <h3 class="news-title">
-              <a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">${esc(item.title)} ${SVG.ext}</a>
-            </h3>
-            ${item.summary ? `<p class="news-summary">${esc(item.summary)}</p>` : ""}
-          </article>`;
-        })
-        .join("")
-    : `<div class="empty-state-inline">Aucune actualité disponible pour le moment.</div>`;
+        </div>`
+      : `<div class="spoiler-fold-wrap is-safe">
+          <div class="spoiler-fold-bar">
+            <span class="spoiler-fold-left">${SVG.shieldOk} <span>Bouclier levé — Toutes les actus ${state.series === "f1" ? "F1" : "MotoGP"} sont débloquées.</span></span>
+          </div>
+        </div>`;
+
+  const pillsHtml = `<div class="source-pills" role="group" aria-label="Filtrer par source">
+    ${sources
+      .map(
+        (src) => `<button type="button" class="source-pill${state.newsSource === src ? " active" : ""}" data-news-source="${esc(src)}">${src === "all" ? "Toutes" : esc(src)}</button>`
+      )
+      .join("")}
+  </div>`;
+
+  const feedHtml = visibleItems.length
+    ? `<div class="news-editorial-list">
+        ${visibleItems
+          .map(
+            (item) => `<article class="news-row">
+              <div class="news-row-meta">
+                <span class="src-dot"></span>
+                <span>${esc(item.source)}</span>
+                <span>·</span>
+                <span>${esc(formatRelativeFr(item.publishedUtc))}</span>
+              </div>
+              <h3 class="news-row-title">
+                <a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">${esc(item.title)} ${SVG.ext}</a>
+              </h3>
+              ${item.summary ? `<p class="news-row-deck">${esc(item.summary)}</p>` : ""}
+            </article>`
+          )
+          .join("")}
+      </div>`
+    : `<div class="empty-state-inline">${rawItems.length ? "Aucun article sans spoiler pour cette source." : "Aucune actualité disponible pour le moment."}</div>`;
 
   container.innerHTML = `
-    <div class="section-heading">
-      <h2>Actus ${state.series === "f1" ? "F1" : "MotoGP"}</h2>
-      <span class="section-meta">${rawItems.length} articles RSS FR</span>
+    <div class="page-head">
+      <h2 class="page-title">Actus</h2>
+      <span class="page-meta">${rawItems.length} articles FR</span>
     </div>
-    ${banner}
-    <div class="news-list">${listHtml}</div>
+    ${foldBar}
+    ${pillsHtml}
+    ${feedHtml}
   `;
 
+  container.querySelector("#toggleNewsFoldBtn")?.addEventListener("click", () => {
+    state.newsFoldOpen = !state.newsFoldOpen;
+    render();
+  });
+  container.querySelectorAll("[data-news-source]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.newsSource = btn.dataset.newsSource;
+      render();
+    });
+  });
   container.querySelectorAll("[data-reveal-news]").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.revealedNewsIds.add(btn.dataset.revealNews);
@@ -929,8 +1141,7 @@ function renderNews(container) {
 function getPronosRoster() {
   const data = currentDataset();
   if (data.roster && data.roster.length) return data.roster;
-  const fallback = state.datasets[`${state.series}_2026`]?.roster || [];
-  return fallback;
+  return state.datasets[`${state.series}_2026`]?.roster || [];
 }
 
 function renderPronos(container) {
@@ -939,38 +1150,66 @@ function renderPronos(container) {
   const pronos = loadLocalPronos(state.series, state.season);
   const scoreRes = scorePronos(data.rounds, watched, pronos);
   const roster = getPronosRoster();
+  const rosterById = new Map(roster.map((d) => [d.driverId, d]));
 
-  if (!data.rounds.some((r) => r.round === state.pronoRound)) {
+  if (!state.pronoRound || !data.rounds.some((r) => r.round === state.pronoRound)) {
     const firstUnwatched = data.rounds.find((r) => !isSessionWatched(watched, r.round, "race"));
     state.pronoRound = firstUnwatched ? firstUnwatched.round : data.rounds[0]?.round || 1;
   }
 
-  const activePick = pronos?.[state.player]?.[String(state.pronoRound)] || { pole: "", p1: "", p2: "", p3: "" };
+  const selectedRound = data.rounds.find((r) => r.round === state.pronoRound) || null;
+  const hasSprint = roundHasSprint(selectedRound);
+  const activePick = pronos?.[state.player]?.[String(state.pronoRound)] || {
+    pole: "",
+    sprint: "",
+    p1: "",
+    p2: "",
+    p3: "",
+  };
+
   const driverOptions = (selected) =>
     `<option value="">— Choisir —</option>` +
     roster
       .map(
         (d) =>
-          `<option value="${esc(d.driverId)}"${d.driverId === selected ? " selected" : ""}>${esc(d.name)} (${esc(d.constructor)})</option>`
+          `<option value="${esc(d.driverId)}"${d.driverId === selected ? " selected" : ""}>${d.number ? `#${d.number} ` : ""}${esc(d.name)} (${esc(driverTeamLabel(state.series, d))})</option>`
       )
       .join("");
 
+  const slotHtml = (id, label, selectedId, extraClass = "") => {
+    const chosen = rosterById.get(selectedId);
+    const preview = chosen
+      ? renderNumBadge(chosen.number, driverTeamColor(state.series, chosen), "sm")
+      : `<span class="num-badge sm" style="--badge-bg:#252b3b;--badge-fg:#7d879d">—</span>`;
+    return `<div class="prono-slot-box ${extraClass}">
+      <div class="prono-slot-head">
+        <label for="${id}">${label}</label>
+        <span data-preview-for="${id}">${preview}</span>
+      </div>
+      <div class="prono-slot-select-row">
+        <select id="${id}">${driverOptions(selectedId)}</select>
+      </div>
+    </div>`;
+  };
+
   const syncBadge =
     state.syncMode === "supabase"
-      ? `<span class="shield-pill is-safe">${SVG.check} Synchro auto</span>`
-      : `<span class="shield-pill">Stockage local</span>`;
+      ? `<span class="status-chip is-safe"><span class="status-dot"></span> Synchro auto</span>`
+      : `<span class="page-meta">Stockage local</span>`;
 
   const scoreCards = APP_CONFIG.defaultPlayers
     .map((p) => {
       const entry = scoreRes.leaderboard.find((x) => x.player === p.id) || {
         totalPoints: 0,
         exactPoles: 0,
+        exactSprints: 0,
         exactPodiums: 0,
       };
-      return `<button type="button" class="player-score-card${state.player === p.id ? " is-active" : ""}" data-select-player="${p.id}">
-        <span class="pname">${esc(p.label)}${state.player === p.id ? " (actif)" : ""}</span>
-        <span class="ppts num">${entry.totalPoints} pts</span>
-        <span class="pmeta num">${entry.exactPoles} pole${entry.exactPoles > 1 ? "s" : ""} · ${entry.exactPodiums} exact${entry.exactPodiums > 1 ? "s" : ""}</span>
+      const sprMeta = entry.exactSprints > 0 ? ` · ${entry.exactSprints} spr.` : "";
+      return `<button type="button" class="player-duel-card${state.player === p.id ? " is-active" : ""}" data-select-player="${p.id}">
+        <span class="player-duel-name">${esc(p.label)}${state.player === p.id ? " (actif)" : ""}</span>
+        <span class="player-duel-pts num">${entry.totalPoints}<span>pts</span></span>
+        <span class="player-duel-meta num">${entry.exactPoles} pole${entry.exactPoles > 1 ? "s" : ""}${sprMeta} · ${entry.exactPodiums} exact${entry.exactPodiums > 1 ? "s" : ""}</span>
       </button>`;
     })
     .join("");
@@ -978,9 +1217,15 @@ function renderPronos(container) {
   const roundOptions = data.rounds
     .map(
       (r) =>
-        `<option value="${r.round}"${r.round === state.pronoRound ? " selected" : ""}>R${r.round} · ${esc(r.name)}</option>`
+        `<option value="${r.round}"${r.round === state.pronoRound ? " selected" : ""}>R${r.round} · ${esc(r.name)}${roundHasSprint(r) ? " · Sprint" : ""}</option>`
     )
     .join("");
+
+  const roundReveal = scoreRes.byRound[String(state.pronoRound)];
+  const maskedNotice =
+    roundReveal && !(roundReveal.revealedQualif && roundReveal.revealedRace && (!hasSprint || roundReveal.revealedSprint))
+      ? `<span class="amber-pill">Points masqués avant visionnage</span>`
+      : `<span class="status-chip is-safe" style="width:fit-content"><span class="status-dot"></span> Manche débloquée</span>`;
 
   const historyRows = data.rounds
     .filter((r) => {
@@ -989,10 +1234,11 @@ function renderPronos(container) {
     })
     .map((r) => {
       const br = scoreRes.byRound[String(r.round)];
-      const stPts = br.revealedQualif || br.revealedRace ? `${br.scores.stouf.total} pts` : "Masqué";
-      const jaPts = br.revealedQualif || br.revealedRace ? `${br.scores.jacques.total} pts` : "Masqué";
+      const anyRev = br.revealedQualif || br.revealedSprint || br.revealedRace;
+      const stPts = anyRev ? `${br.scores.stouf.total} pts` : "Masqué";
+      const jaPts = anyRev ? `${br.scores.jacques.total} pts` : "Masqué";
       return `<tr>
-        <td><strong>R${r.round}</strong> · ${esc(r.name)}</td>
+        <td><strong>R${r.round}</strong> · ${esc(r.name)} ${renderSprintTag(r)}</td>
         <td class="r num">${br.scores.stouf.hasPick ? stPts : "—"}</td>
         <td class="r num">${br.scores.jacques.hasPick ? jaPts : "—"}</td>
       </tr>`;
@@ -1000,51 +1246,43 @@ function renderPronos(container) {
     .join("");
 
   container.innerHTML = `
-    <div class="section-heading">
-      <h2>Pronos Stouf vs Jacques</h2>
+    <div class="page-head">
+      <h2 class="page-title">Pronos · Stouf vs Jacques</h2>
       ${syncBadge}
     </div>
 
-    <div class="prono-scores">${scoreCards}</div>
+    <div class="prono-duel-wrap">
+      ${scoreCards}
+      <div class="duel-vs-badge" aria-hidden="true">VS</div>
+    </div>
 
-    <section class="panel">
-      <div class="panel-header">
-        <div>
-          <h3 class="panel-title">Pronostic de ${esc(state.player === "stouf" ? "Stouf" : "Jacques")}</h3>
-          <p class="panel-sub">Barème : +3 Pole exacte · +5 Podium exact · +2 Sur le podium · +5 Ordre exact. Les points s'affichent uniquement après visionnage.</p>
-        </div>
+    <section class="card" style="display:flex;flex-direction:column;gap:13px">
+      <div style="display:flex;flex-direction:column;gap:7px">
+        <div class="card-title">Pronostic de ${esc(state.player === "stouf" ? "Stouf" : "Jacques")} ${selectedRound ? renderSprintTag(selectedRound) : ""}</div>
+        ${maskedNotice}
+        <p class="card-sub">Barème : +3 Pole${hasSprint ? " · +3 Sprint" : ""} · +5 Podium exact · +2 Sur le podium · +5 Ordre exact.</p>
       </div>
-      <div class="form-grid">
-        <div class="field" style="grid-column: 1 / -1">
-          <label for="pronoRoundSel">Grand Prix</label>
-          <select id="pronoRoundSel">${roundOptions}</select>
-        </div>
-        <div class="field">
-          <label for="pronoPole">Pole position</label>
-          <select id="pronoPole">${driverOptions(activePick.pole)}</select>
-        </div>
-        <div class="field">
-          <label for="pronoP1">P1 (Vainqueur)</label>
-          <select id="pronoP1">${driverOptions(activePick.p1)}</select>
-        </div>
-        <div class="field">
-          <label for="pronoP2">P2</label>
-          <select id="pronoP2">${driverOptions(activePick.p2)}</select>
-        </div>
-        <div class="field">
-          <label for="pronoP3">P3</label>
-          <select id="pronoP3">${driverOptions(activePick.p3)}</select>
-        </div>
+
+      <div class="field">
+        <label for="pronoRoundSel">Grand Prix</label>
+        <select id="pronoRoundSel">${roundOptions}</select>
       </div>
-      <div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <button type="button" class="btn btn-primary" id="savePronoBtn">Enregistrer ce prono</button>
-        ${data.rosterProvisional ? `<span class="panel-sub">Grille provisoire basée sur 2026</span>` : ""}
+
+      <div class="prono-slots-grid">
+        ${slotHtml("pronoPole", "Pole position (+3)", activePick.pole)}
+        ${hasSprint ? slotHtml("pronoSprint", "Vainqueur Sprint (+3)", activePick.sprint, "is-sprint") : ""}
+        ${slotHtml("pronoP1", "P1 · Vainqueur", activePick.p1)}
+        ${slotHtml("pronoP2", "P2", activePick.p2)}
+        ${slotHtml("pronoP3", "P3", activePick.p3)}
       </div>
+
+      <button type="button" class="btn btn-cta-pill" id="savePronoBtn">Valider mon prono</button>
+      ${data.rosterProvisional ? `<span class="card-sub" style="text-align:center">Grille provisoire basée sur 2026</span>` : ""}
     </section>
 
-    <section class="panel panel-tight">
-      <div class="panel-header" style="padding:4px 4px 0">
-        <h3 class="panel-title">Historique des manches</h3>
+    <section class="card card-tight">
+      <div class="card-head" style="padding:4px 4px 0">
+        <h3 class="card-title">Manches précédentes</h3>
       </div>
       ${
         historyRows
@@ -1052,7 +1290,7 @@ function renderPronos(container) {
               <thead><tr><th>Grand Prix</th><th class="r">Stouf</th><th class="r">Jacques</th></tr></thead>
               <tbody>${historyRows}</tbody>
             </table></div>`
-          : `<div class="empty-state-inline">Aucun prono enregistré pour ${state.series === "f1" ? "la F1" : "le MotoGP"} ${state.season}. Choisis un GP au-dessus !</div>`
+          : `<div class="empty-state-inline">Aucun prono enregistré pour ${state.series === "f1" ? "la F1" : "le MotoGP"} ${state.season}. Choisis un GP ci-dessus !</div>`
       }
     </section>
   `;
@@ -1070,9 +1308,25 @@ function renderPronos(container) {
     render();
   });
 
+  // Live squircle preview when changing a dropdown
+  ["pronoPole", "pronoSprint", "pronoP1", "pronoP2", "pronoP3"].forEach((id) => {
+    const sel = container.querySelector(`#${id}`);
+    if (!sel) return;
+    sel.addEventListener("change", () => {
+      const box = container.querySelector(`[data-preview-for="${id}"]`);
+      if (!box) return;
+      const chosen = rosterById.get(sel.value);
+      box.innerHTML = chosen
+        ? renderNumBadge(chosen.number, driverTeamColor(state.series, chosen), "sm")
+        : `<span class="num-badge sm" style="--badge-bg:#252b3b;--badge-fg:#7d879d">—</span>`;
+    });
+  });
+
   container.querySelector("#savePronoBtn")?.addEventListener("click", async () => {
+    const sprintSel = container.querySelector("#pronoSprint");
     const pick = {
       pole: container.querySelector("#pronoPole").value,
+      sprint: hasSprint && sprintSel ? sprintSel.value : "",
       p1: container.querySelector("#pronoP1").value,
       p2: container.querySelector("#pronoP2").value,
       p3: container.querySelector("#pronoP3").value,
@@ -1139,6 +1393,10 @@ async function boot() {
     btn.addEventListener("click", async () => {
       state.series = btn.dataset.seriesBtn;
       state.expandedRound = null;
+      state.expandedSprintRound = null;
+      state.pronoRound = null;
+      state.newsSource = "all";
+      state.newsFoldOpen = false;
       savePrefs({ series: state.series, season: state.season, tab: state.tab });
       await syncPronosIfEnabled();
       render();
@@ -1149,6 +1407,8 @@ async function boot() {
     btn.addEventListener("click", async () => {
       state.season = Number(btn.dataset.seasonBtn);
       state.expandedRound = null;
+      state.expandedSprintRound = null;
+      state.pronoRound = null;
       savePrefs({ series: state.series, season: state.season, tab: state.tab });
       await syncPronosIfEnabled();
       render();
@@ -1170,9 +1430,9 @@ async function boot() {
   } catch (err) {
     const main = document.getElementById("appMain");
     if (main) {
-      main.innerHTML = `<div class="panel">
-        <h2 class="panel-title">Impossible de charger les données</h2>
-        <p class="panel-sub">${esc(err.message)}. Vérifie que le serveur est lancé depuis le dossier <code>web/</code> et que le bot Python a généré <code>web/data/*.json</code>.</p>
+      main.innerHTML = `<div class="card">
+        <h2 class="card-title">Impossible de charger les données</h2>
+        <p class="card-sub">${esc(err.message)}. Vérifie que le serveur est lancé depuis le dossier <code>web/</code> et que le bot Python a généré <code>web/data/*.json</code>.</p>
       </div>`;
     }
   }

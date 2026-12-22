@@ -8,12 +8,16 @@ create table if not exists public.pronos (
   player text not null,
   round integer not null,
   pole text,
+  sprint_winner text,
   p1 text,
   p2 text,
   p3 text,
   updated_at timestamptz not null default now(),
   primary key (league_code, series, season, player, round)
 );
+
+-- If the table already existed before Sprint predictions were added:
+-- alter table public.pronos add column if not exists sprint_winner text;
 
 alter table public.pronos enable row level security;
 

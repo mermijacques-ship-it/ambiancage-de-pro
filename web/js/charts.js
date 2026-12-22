@@ -1,6 +1,7 @@
 /**
  * Crisp responsive SVG charts for "Ambiançage de pro".
- * Operate-mode telemetry style: high contrast, tabular numerals, zero clutter.
+ * Obsidian spatial telemetry style (A1/A2 palette): matte #13161E surfaces,
+ * subtle hairlines, leader area fade, and crisp disambiguated right-edge labels.
  */
 
 function esc(str) {
@@ -28,8 +29,8 @@ export function renderProgressionChart(container, progression = [], options = {}
 
   const W = 680;
   const H = 264;
-  const padL = 44;
-  const padR = 56;
+  const padL = 42;
+  const padR = 64;
   const padT = 18;
   const padB = 34;
   const plotW = W - padL - padR;
@@ -45,8 +46,8 @@ export function renderProgressionChart(container, progression = [], options = {}
   for (let i = 0; i <= ySteps; i += 1) {
     const val = Math.round((yMax / ySteps) * i);
     const y = yOf(val);
-    gridSvg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#242934" stroke-width="1" />`;
-    gridSvg += `<text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#8B94A7" font-size="11" class="svg-num">${val}</text>`;
+    gridSvg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#1E2330" stroke-width="1" />`;
+    gridSvg += `<text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#8E97AB" font-size="11" class="svg-num">${val}</text>`;
   }
 
   // X ticks
@@ -55,7 +56,7 @@ export function renderProgressionChart(container, progression = [], options = {}
   rounds.forEach((rnd, idx) => {
     if (idx % tickStep === 0 || idx === rounds.length - 1) {
       const x = xOf(idx);
-      xTicksSvg += `<text x="${x.toFixed(1)}" y="${H - 10}" text-anchor="middle" fill="#8B94A7" font-size="11" class="svg-num">R${rnd}</text>`;
+      xTicksSvg += `<text x="${x.toFixed(1)}" y="${H - 10}" text-anchor="middle" fill="#8E97AB" font-size="11" class="svg-num">R${rnd}</text>`;
     }
   });
 
@@ -82,7 +83,7 @@ export function renderProgressionChart(container, progression = [], options = {}
     })
     .sort((a, b) => a.y - b.y);
 
-  const minGap = 13;
+  const minGap = 14;
   for (let i = 1; i < endLabels.length; i += 1) {
     if (endLabels[i].y - endLabels[i - 1].y < minGap) {
       endLabels[i].y = endLabels[i - 1].y + minGap;
@@ -97,7 +98,25 @@ export function renderProgressionChart(container, progression = [], options = {}
 
   const labelById = new Map(endLabels.map((l) => [l.driverId, l]));
 
-  // Keep distinct strokes if teammates share same color
+  // Area gradient beneath leader series
+  const leader = activeSeries[0];
+  const leaderColor = leader.teamColor || "#E10600";
+  const gradId = `leaderFade_${Math.abs(leaderColor.split("").reduce((a, c) => a * 31 + c.charCodeAt(0), 7)) % 9999}`;
+  const leaderPtsArr = leader.pointsByRound.map((pt, idx) => `${xOf(idx).toFixed(1)},${yOf(pt.cumulative).toFixed(1)}`);
+  const firstX = xOf(0).toFixed(1);
+  const lastX = xOf(leader.pointsByRound.length - 1).toFixed(1);
+  const baseY = (padT + plotH).toFixed(1);
+  const leaderAreaSvg = `
+    <defs>
+      <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${esc(leaderColor)}" stop-opacity="0.22" />
+        <stop offset="100%" stop-color="${esc(leaderColor)}" stop-opacity="0.01" />
+      </linearGradient>
+    </defs>
+    <polygon points="${firstX},${baseY} ${leaderPtsArr.join(" ")} ${lastX},${baseY}" fill="url(#${gradId})" />
+  `;
+
+  // Keep distinct strokes if riders/drivers share same color
   const colorCounts = new Map();
   const linesSvg = activeSeries
     .map((p, sIdx) => {
@@ -111,12 +130,12 @@ export function renderProgressionChart(container, progression = [], options = {}
       const lx = xOf(p.pointsByRound.length - 1);
       const ly = yOf(lastPt.cumulative);
       const label = labelById.get(p.driverId);
-      const sw = sIdx === 0 || p.isLeclerc ? 2.5 : 1.8;
+      const sw = sIdx === 0 || p.isLeclerc ? 2.6 : 1.9;
       return `
         <g class="chart-series" data-driver="${esc(p.driverId)}">
-          <polyline fill="none" stroke="${esc(p.teamColor)}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" ${dash} points="${ptsStr}" opacity="0.92" />
-          <circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="${sIdx === 0 || p.isLeclerc ? 3.8 : 2.8}" fill="${esc(p.teamColor)}" stroke="#0E1014" stroke-width="1.2" />
-          <text x="${(W - padR + 8).toFixed(1)}" y="${(label.y + 4).toFixed(1)}" fill="${esc(p.teamColor)}" font-size="10.5" font-weight="700" class="svg-num">${esc(label.code)}</text>
+          <polyline fill="none" stroke="${esc(p.teamColor)}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" ${dash} points="${ptsStr}" opacity="0.95" />
+          <circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="${sIdx === 0 || p.isLeclerc ? 4.2 : 3.1}" fill="${esc(p.teamColor)}" stroke="#13161E" stroke-width="1.5" />
+          <text x="${(W - padR + 9).toFixed(1)}" y="${(label.y + 4).toFixed(1)}" fill="${esc(p.teamColor)}" font-size="11" font-weight="700" class="svg-num">${esc(label.code)}</text>
         </g>`;
     })
     .join("");
@@ -126,7 +145,7 @@ export function renderProgressionChart(container, progression = [], options = {}
       const last = p.pointsByRound[p.pointsByRound.length - 1];
       const extraClass = p.isLeclerc ? " is-leclerc" : "";
       return `
-        <button type="button" class="chart-legend-item${extraClass}" data-focus-driver="${esc(p.driverId)}">
+        <button type="button" class="chart-legend-item${extraClass}" data-focus-driver="${esc(p.driverId)}" title="${esc(p.name)} · ${esc(p.teamDisplay || p.constructor)}">
           <span class="team-dot" style="background:${esc(p.teamColor)}"></span>
           <span>${esc(displayCode(p))}${p.isLeclerc && !displayCode(p).includes("16") ? " #16" : ""}</span>
           <strong class="num">${last.cumulative}</strong>
@@ -137,12 +156,12 @@ export function renderProgressionChart(container, progression = [], options = {}
   container.innerHTML = `
     <div class="chart-wrap">
       <svg viewBox="0 0 ${W} ${H}" class="progression-svg" role="img" aria-label="Évolution des points au championnat">
+        ${leaderAreaSvg}
         ${gridSvg}
         ${xTicksSvg}
-        <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#2E3544" stroke-width="1" />
-        <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#2E3544" stroke-width="1" />
+        <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#283042" stroke-width="1" />
         ${linesSvg}
-        <line id="chartCrosshair" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="#4B5565" stroke-width="1" stroke-dasharray="3 3" opacity="0" />
+        <line id="chartCrosshair" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="#647088" stroke-width="1" stroke-dasharray="3 3" opacity="0" />
       </svg>
       <div class="chart-tooltip" hidden></div>
     </div>
@@ -189,13 +208,17 @@ export function renderProgressionChart(container, progression = [], options = {}
     crosshair.setAttribute("opacity", "1");
 
     const refPt = activeSeries[0].pointsByRound[idx];
+    const hasSprintPts = activeSeries.some((p) => Number(p.pointsByRound[idx]?.sprintPoints || 0) > 0);
     const rowsHtml = activeSeries
       .map((p) => {
         const pt = p.pointsByRound[idx];
-        return `<div class="tt-row"><span class="team-dot" style="background:${esc(p.teamColor)}"></span><span>${esc(displayCode(p))}</span><strong class="num">${pt ? pt.cumulative : 0} pts</strong></div>`;
+        const spr = Number(pt?.sprintPoints || 0);
+        const rac = Number(pt?.racePoints || 0);
+        const detail = hasSprintPts && spr > 0 ? ` <span class="tt-sub">(+${spr}S/+${rac}C)</span>` : "";
+        return `<div class="tt-row"><span class="team-dot" style="background:${esc(p.teamColor)}"></span><span>${esc(displayCode(p))}</span><strong class="num">${pt ? pt.cumulative : 0}${detail}</strong></div>`;
       })
       .join("");
-    tooltip.innerHTML = `<div class="tt-head">R${refPt.round} · ${esc(refPt.shortName)}</div>${rowsHtml}`;
+    tooltip.innerHTML = `<div class="tt-head">R${refPt.round} · ${esc(refPt.shortName)}${hasSprintPts ? " · Week-end Sprint" : ""}</div>${rowsHtml}`;
     tooltip.hidden = false;
   }
 

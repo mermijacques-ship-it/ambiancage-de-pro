@@ -34,6 +34,7 @@ from calendars_2027 import (  # noqa: E402
     MOTOGP_CONSTRUCTOR_COLORS,
     build_f1_2027_rounds,
     build_motogp_2027_rounds,
+    resolve_motogp_team_meta,
 )
 
 USER_AGENT = "Mozilla/5.0 AmbiancageDeProBot/1.0 (+https://github.com/ambiancage-de-pro)"
@@ -98,6 +99,7 @@ F1_RACE_NAMES_FR = {
     "United States Grand Prix": "GP des États-Unis",
     "Mexico City Grand Prix": "GP du Mexique",
     "São Paulo Grand Prix": "GP du Brésil",
+    "Brazilian Grand Prix": "GP du Brésil",
     "Las Vegas Grand Prix": "GP de Las Vegas",
     "Qatar Grand Prix": "GP du Qatar",
     "Abu Dhabi Grand Prix": "GP d'Abou Dhabi",
@@ -616,6 +618,8 @@ def _parse_motogp_event(event: dict, rnd: int, year: int, cat_uuid: str) -> dict
         rid = rider.get("id") or rider.get("riders_id") or rider.get("full_name", "")
         rname = rider.get("full_name", "Inconnu")
         cname = ctor.get("name", "Autre")
+        tname = team.get("name", cname)
+        tmeta = resolve_motogp_team_meta(tname, cname)
         pos = row.get("position")
         if isinstance(pos, int):
             grid_by_rider[rid] = pos
@@ -629,8 +633,11 @@ def _parse_motogp_event(event: dict, rnd: int, year: int, cat_uuid: str) -> dict
                 "nationality": (rider.get("country") or {}).get("iso", ""),
                 "constructorId": ctor.get("id") or cname.lower(),
                 "constructor": cname,
-                "team": team.get("name", cname),
-                "teamColor": _constructor_color_motogp(cname),
+                "constructorColor": tmeta["constructorColor"],
+                "team": tname,
+                "teamDisplay": tmeta["teamDisplay"],
+                "teamColor": tmeta["teamColor"],
+                "isSatellite": tmeta["isSatellite"],
                 "bestTime": (row.get("best_lap") or {}).get("time") or row.get("time"),
             }
         )
@@ -647,6 +654,8 @@ def _parse_motogp_event(event: dict, rnd: int, year: int, cat_uuid: str) -> dict
             rid = rider.get("id") or rider.get("riders_id") or rider.get("full_name", "")
             rname = rider.get("full_name", "Inconnu")
             cname = ctor.get("name", "Autre")
+            tname = team.get("name", cname)
+            tmeta = resolve_motogp_team_meta(tname, cname)
             pos_raw = row.get("position")
             pos = int(pos_raw) if isinstance(pos_raw, int) else None
             st_code = (row.get("status") or "").upper()
@@ -675,8 +684,11 @@ def _parse_motogp_event(event: dict, rnd: int, year: int, cat_uuid: str) -> dict
                     "nationality": (rider.get("country") or {}).get("iso", ""),
                     "constructorId": ctor.get("id") or cname.lower(),
                     "constructor": cname,
-                    "team": team.get("name", cname),
-                    "teamColor": _constructor_color_motogp(cname),
+                    "constructorColor": tmeta["constructorColor"],
+                    "team": tname,
+                    "teamDisplay": tmeta["teamDisplay"],
+                    "teamColor": tmeta["teamColor"],
+                    "isSatellite": tmeta["isSatellite"],
                     "points": float(row.get("points") or 0),
                     "status": "Classé" if not dnf else "Abandon",
                     "dnf": dnf,
@@ -695,27 +707,29 @@ def _parse_motogp_event(event: dict, rnd: int, year: int, cat_uuid: str) -> dict
     rac_cond = (rac_sel or {}).get("condition") or {}
     condition_track = rac_cond.get("track")
 
-    sessions = {
+    has_sprint = bool(spr_sel or spr_rows)
+    sessions: dict[str, dict] = {
         "qualif": {
             "startUtc": normalize_iso_utc(q_sel.get("date")) if q_sel else None,
             "hasResults": bool(qual_rows),
             "results": qual_rows,
         },
-        "sprint": {
+    }
+    if has_sprint:
+        sessions["sprint"] = {
             "startUtc": normalize_iso_utc(spr_sel.get("date")) if spr_sel else None,
             "hasResults": bool(spr_rows),
             "results": spr_rows,
-        },
-        "race": {
-            "startUtc": normalize_iso_utc(rac_sel.get("date")) if rac_sel else None,
-            "hasResults": bool(rac_rows),
-            "condition": condition_track,
-            "weather": rac_cond.get("weather"),
-            "results": rac_rows,
-        },
+        }
+    sessions["race"] = {
+        "startUtc": normalize_iso_utc(rac_sel.get("date")) if rac_sel else None,
+        "hasResults": bool(rac_rows),
+        "condition": condition_track,
+        "weather": rac_cond.get("weather"),
+        "results": rac_rows,
     }
 
-    excitement = compute_excitement(rac_rows, condition_track=condition_track, has_sprint=True) if rac_rows else None
+    excitement = compute_excitement(rac_rows, condition_track=condition_track, has_sprint=has_sprint) if rac_rows else None
 
     return {
         "round": rnd,
@@ -728,7 +742,7 @@ def _parse_motogp_event(event: dict, rnd: int, year: int, cat_uuid: str) -> dict
         "countryCode": country_obj.get("iso", ""),
         "dateStart": (event.get("date_start") or "")[:10],
         "dateEnd": (event.get("date_end") or "")[:10],
-        "hasSprint": True,
+        "hasSprint": has_sprint,
         "timesEstimated": False,
         "noteTimesLocal": True,
         "sessions": sessions,
@@ -814,8 +828,11 @@ def fetch_motogp_season(year: int) -> dict:
                     "nationality": r["nationality"],
                     "constructorId": r["constructorId"],
                     "constructor": r["constructor"],
+                    "constructorColor": r.get("constructorColor", r["teamColor"]),
                     "team": r.get("team", r["constructor"]),
+                    "teamDisplay": r.get("teamDisplay", r["constructor"]),
                     "teamColor": r["teamColor"],
+                    "isSatellite": bool(r.get("isSatellite", False)),
                 }
 
     return {
@@ -984,6 +1001,45 @@ def _load_cached_or_fetch(cache_name: str, refresh: bool, fetcher) -> dict:
     return data
 
 
+def normalize_f1_payload(payload: dict) -> dict:
+    """Apply French race names and consistent team metadata to cached or live F1 payloads."""
+    for rnd in payload.get("rounds", []):
+        rnd["name"] = F1_RACE_NAMES_FR.get(rnd.get("name", ""), rnd.get("name", ""))
+        for s_obj in (rnd.get("sessions") or {}).values():
+            for row in (s_obj or {}).get("results", []):
+                tc = row.get("teamColor") or _team_color_f1(row.get("constructor", ""))
+                row["teamColor"] = tc
+                row["constructorColor"] = tc
+                row["teamDisplay"] = row.get("constructor", "Autre")
+                row["isSatellite"] = False
+    for row in payload.get("roster", []):
+        tc = row.get("teamColor") or _team_color_f1(row.get("constructor", ""))
+        row["teamColor"] = tc
+        row["constructorColor"] = tc
+        row["teamDisplay"] = row.get("constructor", "Autre")
+        row["isSatellite"] = False
+    return payload
+
+
+def normalize_motogp_payload(payload: dict) -> dict:
+    """Apply satellite team labels, distinct colors, and parent constructor colors."""
+    for rnd in payload.get("rounds", []):
+        for s_obj in (rnd.get("sessions") or {}).values():
+            for row in (s_obj or {}).get("results", []):
+                tmeta = resolve_motogp_team_meta(row.get("team"), row.get("constructor", "Autre"))
+                row["constructorColor"] = tmeta["constructorColor"]
+                row["teamDisplay"] = tmeta["teamDisplay"]
+                row["teamColor"] = tmeta["teamColor"]
+                row["isSatellite"] = tmeta["isSatellite"]
+    for row in payload.get("roster", []):
+        tmeta = resolve_motogp_team_meta(row.get("team"), row.get("constructor", "Autre"))
+        row["constructorColor"] = tmeta["constructorColor"]
+        row["teamDisplay"] = tmeta["teamDisplay"]
+        row["teamColor"] = tmeta["teamColor"]
+        row["isSatellite"] = tmeta["isSatellite"]
+    return payload
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Fetch F1, MotoGP & French RSS data for Ambiançage de pro.")
     parser.add_argument("--refresh-2026", action="store_true", help="Bypass cache and re-fetch 2026 seasons.")
@@ -993,17 +1049,21 @@ def main() -> int:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
     print("[BOT] Fetching F1 2026...")
-    f1_2026 = _load_cached_or_fetch("f1_2026.json", args.refresh_2026, lambda: fetch_f1_season(2026))
+    f1_2026 = normalize_f1_payload(
+        _load_cached_or_fetch("f1_2026.json", args.refresh_2026, lambda: fetch_f1_season(2026))
+    )
     print("[BOT] Fetching F1 2027...")
-    f1_2027 = fetch_f1_season(2027)
+    f1_2027 = normalize_f1_payload(fetch_f1_season(2027))
     if not f1_2027.get("roster") and f1_2026.get("roster"):
         f1_2027["roster"] = f1_2026["roster"]
         f1_2027["rosterProvisional"] = True
 
     print("[BOT] Fetching MotoGP 2026...")
-    mgp_2026 = _load_cached_or_fetch("motogp_2026.json", args.refresh_2026, lambda: fetch_motogp_season(2026))
+    mgp_2026 = normalize_motogp_payload(
+        _load_cached_or_fetch("motogp_2026.json", args.refresh_2026, lambda: fetch_motogp_season(2026))
+    )
     print("[BOT] Fetching MotoGP 2027...")
-    mgp_2027 = fetch_motogp_season(2027)
+    mgp_2027 = normalize_motogp_payload(fetch_motogp_season(2027))
     if not mgp_2027.get("roster") and mgp_2026.get("roster"):
         # Keep 2026 roster for Pronos before 2027 entry list publishes
         mgp_2027["roster"] = mgp_2026["roster"]

@@ -6,6 +6,8 @@ import {
   computeStats,
   filterNewsAntiSpoiler,
   getDefaultWatchedState,
+  resolveTeamMeta,
+  roundHasSprint,
   scorePronos,
 } from "../js/spoiler-engine.js";
 
@@ -150,8 +152,9 @@ test("spoiler cutoff and RSS news shielding hide post-session articles", () => {
   };
   const cutoff = computeSpoilerCutoffUtc(F1_FIXTURE, watchedOnlyR1, "2026-03-20T12:00:00Z");
   assert.equal(cutoff.blockingRound, 2);
-  // Sprint starts 03:00Z, cutoff is 01:00Z? Wait: qualif is checked first (07:00Z -> 05:00Z)
-  assert.equal(cutoff.cutoffUtc, "2026-03-14T05:00:00.000Z");
+  // Sprint starts chronologically at 03:00Z before qualif (07:00Z) -> cutoff must be 01:00Z
+  assert.equal(cutoff.blockingSession, "sprint");
+  assert.equal(cutoff.cutoffUtc, "2026-03-14T01:00:00.000Z");
 
   const news = [
     { id: "old", series: "f1", title: "Analyse Australie", publishedUtc: "2026-03-10T10:00:00Z" },
@@ -193,4 +196,106 @@ test("pronos points remain hidden until qualif and race are watched", () => {
   assert.equal(s1.leaderboard[0].totalPoints, 23);
   assert.equal(s1.leaderboard[1].player, "jacques");
   assert.equal(s1.leaderboard[1].totalPoints, 9);
+});
+
+test("MotoGP satellite teams use satellite display/color while constructors keep parent color", () => {
+  const trackhouse = resolveTeamMeta("motogp", {
+    team: "SuperFile Trackhouse MotoGP Team",
+    constructor: "Aprilia",
+  });
+  assert.equal(trackhouse.isSatellite, true);
+  assert.equal(trackhouse.teamDisplay, "Trackhouse (Aprilia)");
+  assert.equal(trackhouse.teamColor, "#0EA5E9");
+  assert.equal(trackhouse.constructorColor, "#A855F7");
+
+  const vr46 = resolveTeamMeta("motogp", {
+    team: "Pertamina Enduro VR46 Racing Team",
+    constructor: "Ducati",
+  });
+  assert.equal(vr46.isSatellite, true);
+  assert.equal(vr46.teamDisplay, "VR46 (Ducati)");
+  assert.equal(vr46.teamColor, "#FACC15");
+  assert.equal(vr46.constructorColor, "#E10600");
+
+  const fixture = [
+    {
+      round: 1,
+      name: "GP Test",
+      hasSprint: true,
+      sessions: {
+        race: {
+          hasResults: true,
+          results: [
+            {
+              position: 1,
+              driverId: "ogu",
+              code: "OGU",
+              number: 79,
+              name: "Ai Ogura",
+              constructor: "Aprilia",
+              team: "SuperFile Trackhouse MotoGP Team",
+              points: 25,
+              dnf: false,
+            },
+            {
+              position: 2,
+              driverId: "dig",
+              code: "GIA",
+              number: 49,
+              name: "Fabio Di Giannantonio",
+              constructor: "Ducati",
+              team: "Pertamina Enduro VR46 Racing Team",
+              points: 20,
+              dnf: false,
+            },
+          ],
+        },
+      },
+    },
+  ];
+  const st = computeStandings("motogp", fixture, { "1": { race: true } });
+  assert.equal(st.drivers[0].teamDisplay, "Trackhouse (Aprilia)");
+  assert.equal(st.drivers[0].teamColor, "#0EA5E9");
+  assert.equal(st.drivers[1].teamDisplay, "VR46 (Ducati)");
+  assert.equal(st.drivers[1].teamColor, "#FACC15");
+  assert.equal(st.constructors.find((c) => c.constructor === "Aprilia").teamColor, "#A855F7");
+  assert.equal(st.constructors.find((c) => c.constructor === "Ducati").teamColor, "#E10600");
+});
+
+test("scorePronos awards Sprint +3 only on real Sprint rounds once sprint is watched", () => {
+  assert.equal(roundHasSprint(F1_FIXTURE[0]), false);
+  assert.equal(roundHasSprint(F1_FIXTURE[1]), true);
+
+  const pronos = {
+    stouf: {
+      "1": { sprint: "leclerc", p1: "leclerc" }, // R1 has NO sprint -> sprint ignored
+      "2": { sprint: "antonelli" }, // R2 HAS sprint -> +3 once watched
+    },
+    jacques: {
+      "2": { sprint: "leclerc" },
+    },
+  };
+
+  const beforeSprint = {
+    "1": { qualif: true, race: true },
+    "2": { qualif: true, sprint: false, race: false },
+  };
+  const s0 = scorePronos(F1_FIXTURE, beforeSprint, pronos);
+  assert.equal(s0.byRound["1"].hasSprint, false);
+  assert.equal(s0.byRound["1"].scores.stouf.sprintPts, 0);
+  assert.equal(s0.byRound["2"].hasSprint, true);
+  assert.equal(s0.byRound["2"].revealedSprint, false);
+  assert.equal(s0.byRound["2"].scores.stouf.sprintPts, 0);
+  assert.equal(s0.leaderboard.find((x) => x.player === "stouf").exactSprints, 0);
+
+  const afterSprint = {
+    "1": { qualif: true, race: true },
+    "2": { qualif: true, sprint: true, race: false },
+  };
+  const s1 = scorePronos(F1_FIXTURE, afterSprint, pronos);
+  assert.equal(s1.byRound["2"].revealedSprint, true);
+  assert.equal(s1.byRound["2"].scores.stouf.sprintPts, 3);
+  assert.equal(s1.byRound["2"].scores.jacques.sprintPts, 0);
+  assert.equal(s1.leaderboard.find((x) => x.player === "stouf").exactSprints, 1);
+  assert.equal(s1.leaderboard.find((x) => x.player === "stouf").totalPoints, 8); // 5 (R1 P1) + 3 (R2 Sprint)
 });
