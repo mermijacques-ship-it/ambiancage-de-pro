@@ -1194,7 +1194,7 @@ function renderPronos(container) {
 
   const syncBadge =
     state.syncMode === "supabase"
-      ? `<span class="status-chip is-safe"><span class="status-dot"></span> Synchro auto</span>`
+      ? `<button type="button" class="status-chip is-safe" id="syncPronosBtn" title="Actualiser les pronos"><span class="status-dot"></span> Synchro auto</button>`
       : `<span class="page-meta">Stockage local</span>`;
 
   const scoreCards = APP_CONFIG.defaultPlayers
@@ -1295,6 +1295,13 @@ function renderPronos(container) {
     </section>
   `;
 
+  container.querySelector("#syncPronosBtn")?.addEventListener("click", async () => {
+    const ok = await syncPronosIfEnabled();
+    if (ok) showToast("Pronos synchronisés !");
+    else showToast("Synchro indisponible (hors ligne)");
+    render();
+  });
+
   container.querySelectorAll("[data-select-player]").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.player = btn.dataset.selectPlayer;
@@ -1355,6 +1362,11 @@ function switchTab(tab) {
   savePrefs({ series: state.series, season: state.season, tab: state.tab });
   window.scrollTo({ top: 0, behavior: "instant" });
   render();
+  if (tab === "pronos" && isSupabaseConfigured()) {
+    syncPronosIfEnabled().then((ok) => {
+      if (ok && state.tab === "pronos") render();
+    });
+  }
 }
 
 function render() {
@@ -1371,7 +1383,7 @@ function render() {
 }
 
 async function syncPronosIfEnabled() {
-  if (!isSupabaseConfigured()) return;
+  if (!isSupabaseConfigured()) return false;
   try {
     const remote = await fetchSupabasePronos(state.series, state.season);
     if (remote) {
@@ -1382,9 +1394,13 @@ async function syncPronosIfEnabled() {
       };
       saveLocalPronos(state.series, state.season, merged);
       state.syncMode = "supabase";
+      state.syncError = null;
+      return true;
     }
+    return false;
   } catch (err) {
     state.syncError = String(err);
+    return false;
   }
 }
 

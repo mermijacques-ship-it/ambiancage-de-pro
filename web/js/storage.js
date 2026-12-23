@@ -109,14 +109,27 @@ export function isSupabaseConfigured() {
   return Boolean(sb && sb.url && sb.anonKey && sb.leagueCode);
 }
 
+function normalizeSupabaseUrl(url) {
+  return String(url || "")
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/rest\/v1$/i, "");
+}
+
+function buildSupabaseHeaders(anonKey, extra = {}) {
+  const headers = { apikey: anonKey, ...extra };
+  // Opaque sb_publishable_ keys are not JWTs and must not be sent as Bearer tokens
+  if (anonKey && !anonKey.startsWith("sb_publishable_")) {
+    headers.Authorization = `Bearer ${anonKey}`;
+  }
+  return headers;
+}
+
 export async function fetchSupabasePronos(series, season) {
   if (!isSupabaseConfigured()) return null;
   const { url, anonKey, leagueCode } = APP_CONFIG.supabase;
-  const base = url.replace(/\/+$/, "");
-  const headers = {
-    apikey: anonKey,
-    Authorization: `Bearer ${anonKey}`,
-  };
+  const base = normalizeSupabaseUrl(url);
+  const headers = buildSupabaseHeaders(anonKey);
   const prefix = `${base}/rest/v1/pronos?league_code=eq.${encodeURIComponent(leagueCode)}&series=eq.${encodeURIComponent(series)}&season=eq.${encodeURIComponent(String(season))}`;
   let resp = await fetch(`${prefix}&select=player,round,pole,sprint_winner,p1,p2,p3,updated_at`, { headers });
   if (resp.status === 400) {
@@ -144,13 +157,11 @@ export async function fetchSupabasePronos(series, season) {
 export async function upsertSupabaseProno(series, season, player, round, pick) {
   if (!isSupabaseConfigured()) return false;
   const { url, anonKey, leagueCode } = APP_CONFIG.supabase;
-  const base = url.replace(/\/+$/, "");
-  const headers = {
-    apikey: anonKey,
-    Authorization: `Bearer ${anonKey}`,
+  const base = normalizeSupabaseUrl(url);
+  const headers = buildSupabaseHeaders(anonKey, {
     "Content-Type": "application/json",
     Prefer: "resolution=merge-duplicates",
-  };
+  });
   const payload = {
     league_code: leagueCode,
     series,

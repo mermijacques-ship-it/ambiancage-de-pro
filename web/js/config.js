@@ -14,8 +14,8 @@ export const APP_CONFIG = {
     { id: "jacques", label: "Jacques" },
   ],
   supabase: {
-    url: "",
-    anonKey: "",
+    url: "https://ihiqklwgpogzmqpzofam.supabase.co",
+    anonKey: "sb_publishable_i22965e0suDhUvL4xrBwFQ_nGP7CMx-",
     leagueCode: "stouf-jacques-2027",
   },
   defaultGitHubPagesHint: "https://mermijacques-ship-it.github.io/ambiancage-de-pro/",

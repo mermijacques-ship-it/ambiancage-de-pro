@@ -5,7 +5,7 @@ create table if not exists public.pronos (
   league_code text not null,
   series text not null check (series in ('f1', 'motogp')),
   season integer not null,
-  player text not null,
+  player text not null check (player in ('stouf', 'jacques')),
   round integer not null,
   pole text,
   sprint_winner text,
@@ -20,6 +20,7 @@ create table if not exists public.pronos (
 -- alter table public.pronos add column if not exists sprint_winner text;
 
 alter table public.pronos enable row level security;
+grant select, insert, update on public.pronos to anon;
 
 -- Simple scoped policies (no login required for Stouf).
 -- Keep your league_code private between Stouf and Jacques.

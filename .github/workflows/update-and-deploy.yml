@@ -38,6 +38,31 @@ jobs:
       - name: Run F1, MotoGP & RSS bot
         run: python bot/fetch_data.py
 
+      - name: Keep Supabase project awake
+        run: |
+          python - <<'PY'
+          import re, urllib.request
+          from pathlib import Path
+
+          text = Path("web/js/config.js").read_text(encoding="utf-8")
+          m_url = re.search(r'url:\s*"([^"]+)"', text)
+          m_key = re.search(r'anonKey:\s*"([^"]+)"', text)
+          if not m_url or not m_key:
+              print("Supabase not configured; skipping keep-alive.")
+          else:
+              base = m_url.group(1).rstrip("/")
+              key = m_key.group(1)
+              headers = {"apikey": key}
+              if not key.startswith("sb_publishable_"):
+                  headers["Authorization"] = f"Bearer {key}"
+              req = urllib.request.Request(f"{base}/rest/v1/pronos?select=round&limit=1", headers=headers)
+              try:
+                  with urllib.request.urlopen(req, timeout=15) as resp:
+                      print(f"Supabase keep-alive HTTP {resp.status}")
+              except Exception as exc:
+                  print(f"Supabase keep-alive skipped: {exc}")
+          PY
+
       - name: Commit updated JSON data if changed
         run: |
           if [ -n "$(git status --porcelain web/data/)" ]; then
