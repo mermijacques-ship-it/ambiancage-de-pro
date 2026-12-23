@@ -987,14 +987,17 @@ def _write_json(path: Path, data: dict) -> None:
 def _load_cached_or_fetch(cache_name: str, refresh: bool, fetcher) -> dict:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     cache_path = CACHE_DIR / cache_name
-    if not refresh and cache_path.exists():
-        try:
-            cached = json.loads(cache_path.read_text(encoding="utf-8"))
-            if cached.get("rounds"):
-                print(f"[CACHE] Loaded {cache_name} ({len(cached['rounds'])} rounds)")
-                return cached
-        except Exception:
-            pass
+    out_path = OUT_DIR / cache_name
+    if not refresh:
+        for candidate in (cache_path, out_path):
+            if candidate.exists():
+                try:
+                    cached = json.loads(candidate.read_text(encoding="utf-8"))
+                    if cached.get("rounds"):
+                        print(f"[CACHE] Loaded {candidate.relative_to(ROOT_DIR)} ({len(cached['rounds'])} rounds)")
+                        return cached
+                except Exception:
+                    pass
     data = fetcher()
     if data.get("rounds"):
         cache_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -1053,7 +1056,25 @@ def main() -> int:
         _load_cached_or_fetch("f1_2026.json", args.refresh_2026, lambda: fetch_f1_season(2026))
     )
     print("[BOT] Fetching F1 2027...")
-    f1_2027 = normalize_f1_payload(fetch_f1_season(2027))
+    try:
+        f1_2027 = normalize_f1_payload(fetch_f1_season(2027))
+    except Exception as exc:
+        print(f"[WARN] F1 2027 live fetch failed ({exc}); using existing/official fallback.", file=sys.stderr)
+        existing_f1_27 = OUT_DIR / "f1_2027.json"
+        if existing_f1_27.exists():
+            f1_2027 = normalize_f1_payload(json.loads(existing_f1_27.read_text(encoding="utf-8")))
+        else:
+            f1_2027 = normalize_f1_payload(
+                {
+                    "series": "f1",
+                    "season": 2027,
+                    "source": "Calendrier officiel FIA 2027 (en attente de données live Jolpica)",
+                    "updatedUtc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "pointsSystem": "sum_all_drivers",
+                    "roster": [],
+                    "rounds": build_f1_2027_rounds(),
+                }
+            )
     if not f1_2027.get("roster") and f1_2026.get("roster"):
         f1_2027["roster"] = f1_2026["roster"]
         f1_2027["rosterProvisional"] = True
@@ -1063,7 +1084,25 @@ def main() -> int:
         _load_cached_or_fetch("motogp_2026.json", args.refresh_2026, lambda: fetch_motogp_season(2026))
     )
     print("[BOT] Fetching MotoGP 2027...")
-    mgp_2027 = normalize_motogp_payload(fetch_motogp_season(2027))
+    try:
+        mgp_2027 = normalize_motogp_payload(fetch_motogp_season(2027))
+    except Exception as exc:
+        print(f"[WARN] MotoGP 2027 live fetch failed ({exc}); using existing/official fallback.", file=sys.stderr)
+        existing_mgp_27 = OUT_DIR / "motogp_2027.json"
+        if existing_mgp_27.exists():
+            mgp_2027 = normalize_motogp_payload(json.loads(existing_mgp_27.read_text(encoding="utf-8")))
+        else:
+            mgp_2027 = normalize_motogp_payload(
+                {
+                    "series": "motogp",
+                    "season": 2027,
+                    "source": "Calendrier officiel FIM 2027 (en attente de données live Pulselive)",
+                    "updatedUtc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "pointsSystem": "best_rider_per_constructor",
+                    "roster": [],
+                    "rounds": build_motogp_2027_rounds(),
+                }
+            )
     if not mgp_2027.get("roster") and mgp_2026.get("roster"):
         # Keep 2026 roster for Pronos before 2027 entry list publishes
         mgp_2027["roster"] = mgp_2026["roster"]
@@ -1074,6 +1113,15 @@ def main() -> int:
     else:
         print("[BOT] Fetching French RSS news...")
         news = fetch_rss_news(max_per_series=40)
+        news_path = OUT_DIR / "news.json"
+        if not news.get("f1") and not news.get("motogp") and news_path.exists():
+            try:
+                prev_news = json.loads(news_path.read_text(encoding="utf-8"))
+                if prev_news.get("f1") or prev_news.get("motogp"):
+                    print("[WARN] RSS returned empty; preserving existing web/data/news.json.", file=sys.stderr)
+                    news = prev_news
+            except Exception:
+                pass
 
     _write_json(OUT_DIR / "f1_2026.json", f1_2026)
     _write_json(OUT_DIR / "f1_2027.json", f1_2027)
