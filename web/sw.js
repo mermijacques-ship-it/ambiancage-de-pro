@@ -1,5 +1,5 @@
 /* Service Worker for "Ambiançage de pro" — network-first for JSON data, cache-first for shell. */
-const CACHE_NAME = "ambiancage-pro-v3";
+const CACHE_NAME = "ambiancage-pro-v4";
 const SHELL_ASSETS = [
   "./",
   "./index.html",

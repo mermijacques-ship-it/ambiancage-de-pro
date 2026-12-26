@@ -460,8 +460,6 @@ function renderPaddock(container) {
     <div class="footer-links">
       <a href="./widget.html">Vue Widget Android</a>
       <span>·</span>
-      <a href="./carte-noel.html">Carte de Noël &amp; QR Code</a>
-      <span>·</span>
       <span>Maj : ${state.meta?.updatedUtc ? esc(formatRelativeFr(state.meta.updatedUtc)) : "locale"}</span>
     </div>
   `;
